@@ -6,12 +6,15 @@
 #include "pages/pages.h"
 #include "services/bambu.h"
 #include "services/companion_link.h"
+#include "services/env.h"
+#include "services/goal_timers.h"
 #include "services/moonraker.h"
 #include "services/settings.h"
 #include "services/wifi_setup.h"
 #include "ui/device_sheet.h"
 #include "ui/pair_sheet.h"
 #include "ui/shell.h"
+#include "ui/timer_alert.h"
 #include "ui/theme.h"
 
 void setup() {
@@ -20,6 +23,8 @@ void setup() {
   settings_load();
   display_begin();
   backlight_begin();
+  timer_alert_init();
+  env_begin();
   theme::apply(lv_display_get_default());
   pages_register_all();
   shell_create();
@@ -35,6 +40,8 @@ void loop() {
   wifi_setup_loop();
   companion_link_loop();
   moonraker_loop();
+  env_loop();
+  goal_timers_loop();
   backlight_loop();
   display_loop();
   delay(5);

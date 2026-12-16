@@ -18,3 +18,8 @@ void display_set_panel_options(const PanelOptions& opts, bool save);
 
 // Backlight level 0..255.
 void display_set_backlight(uint8_t level);
+
+#ifdef DB_DEBUG_TOOLS
+// Redraws the whole screen and streams it over USB (see debug/debug_tools.h).
+void display_snap(const char* name);
+#endif

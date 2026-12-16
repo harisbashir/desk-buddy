@@ -34,6 +34,18 @@ public sealed record BambuStatus(BambuPhase Phase, string File, int Pct, int Rem
     public static readonly BambuStatus NotSetUp = new(BambuPhase.NotSetUp, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, "", false);
 }
 
+/// <summary>Current weather. Kind is one of clear, partly, cloudy, fog, drizzle, rain, snow, storm.</summary>
+public sealed record Weather(float Temp, float Hi, float Lo, string Kind, bool Day, string Place);
+
+/// <summary>Wall clock for the board: unix time, the PC's UTC offset, 12/24 h, and weather when a city is set.</summary>
+public sealed record EnvMessage(long Now, int UtcOffsetS, bool H24, Weather? Wx, int WxAgeS = 0);
+
+/// <summary>
+/// PC controls shown on the board. MicMuted is null when there is no microphone; Mac (AA:BB:..) is for
+/// Wake-on-LAN; Home names the three Home-page actions (mic, mute, output, lock, sleep, screenshot).
+/// </summary>
+public sealed record PcCtlMessage(bool? MicMuted, bool Muted, string Out, string? Mac, IReadOnlyList<string> Home);
+
 public sealed record ClientHello(string Client, string Ver);
 public sealed record AuthRequest(string Mac);
 public sealed record PairRequest(string Client);

@@ -3,7 +3,7 @@ using DeskBuddy.Core.Bambu;
 
 namespace DeskBuddy.Companion;
 
-/// <summary>Desk Buddy settings: Board, Apps, Printers, Display. OK/Apply save and push to the board.</summary>
+/// <summary>Desk Buddy settings: Board, Home, Apps, Printers, Display. OK/Apply save and push to the board.</summary>
 sealed class SettingsForm : Form
 {
     static readonly (string Label, ushort Seconds)[] DimChoices =
@@ -35,6 +35,13 @@ sealed class SettingsForm : Form
     readonly ComboBox _printer = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     readonly Button _signIn;
     readonly Label _bambuNote = Ui.Status();
+    // Home
+    readonly TextBox _city = Ui.Field(220, "Springfield");
+    readonly ComboBox _units = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+    readonly Label _cityStatus = Ui.Status();
+    readonly ComboBox[] _homeActions = Enumerable.Range(0, 3)
+        .Select(_ => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 }).ToArray();
+    readonly Label _homeStatus = Ui.Status();
     // Display
     readonly TrackBar _brightness = new() { Minimum = 10, Maximum = 255, TickFrequency = 25, Width = 300 };
     readonly Label _brightnessValue = Ui.Text("");
@@ -67,6 +74,7 @@ sealed class SettingsForm : Form
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(Page("Board", BoardTab()));
+        tabs.TabPages.Add(Page("Home", HomeTab()));
         tabs.TabPages.Add(Page("Apps", AppsTab()));
         tabs.TabPages.Add(Page("Printers", PrintersTab()));
         tabs.TabPages.Add(Page("Display", DisplayTab()));
@@ -337,6 +345,67 @@ sealed class SettingsForm : Form
         await RefreshPrintersAsync();
     }
 
+    // ---------- Home ----------
+
+    Control HomeTab()
+    {
+        _units.Items.AddRange(["Celsius (°C)", "Fahrenheit (°F)"]);
+        foreach (var c in _homeActions)
+        {
+            c.Items.AddRange(Config.PcActions.Select(a => (object)a.Label).ToArray());
+            c.SelectedIndexChanged += (_, _) => _homeStatus.Text = "";
+        }
+        var check = Ui.Button("Check", async (s, _) => await CheckCityAsync((Button)s!));
+        var mac = WakeMac.Find();
+        return Ui.Stack(
+            Ui.Heading("Weather"),
+            Ui.Text("City"), Ui.Row(_city, check),
+            Ui.Row(Ui.Text("Units"), _units),
+            Ui.Hint("Shown on Desk Buddy's Home page. Only the city name goes to Open-Meteo, a free weather service. " +
+                    "If the wrong place shows, add its region or country code, like London, CA."),
+            _cityStatus,
+            Ui.Heading("Quick actions"),
+            Ui.Hint("The three buttons on Desk Buddy's Home page. All six are on its Actions page."),
+            Ui.Row(_homeActions),
+            _homeStatus,
+            Ui.Heading("Wake this PC"),
+            Ui.Text(mac is null ? "No connected network card found." : $"Desk Buddy wakes this PC through network card {mac}."),
+            Ui.Hint("Desk Buddy's Wake PC button needs Desk Buddy on Wi-Fi and Wake-on-LAN turned on in this PC's BIOS and in the " +
+                    "network adapter's Power Management settings. It works best when the PC is wired, not on Wi-Fi."));
+    }
+
+    async Task CheckCityAsync(Button b)
+    {
+        var city = _city.Text.Trim();
+        if (city.Length == 0) { Ui.Report(_cityStatus, false, "Enter a city first."); return; }
+        b.Enabled = false;
+        _cityStatus.ForeColor = Theme.SecondaryText;
+        _cityStatus.Text = "Checking…";
+        var probe = new WeatherService(_app.Http, new Config { City = city, Fahrenheit = _units.SelectedIndex == 1 }, TimeProvider.System);
+        bool ok;
+        try { ok = await probe.RefreshAsync(CancellationToken.None); }
+        catch (Exception) { ok = false; }
+        if (IsDisposed) return;
+        b.Enabled = true;
+        if (probe.Current is { } wx)
+            Ui.Report(_cityStatus, true, $"Found {wx.Place}: {wx.Temp:0}°{(_units.SelectedIndex == 1 ? "F" : "C")}, {KindText(wx.Kind)}.");
+        else
+            Ui.Report(_cityStatus, false, ok ? "Couldn't find that city. Check the spelling." :
+                "Couldn't find that city, or couldn't reach the weather service. Check the spelling and your internet connection.");
+    }
+
+    static string KindText(string kind) => kind switch
+    {
+        "clear" => "clear",
+        "partly" => "partly cloudy",
+        "fog" => "foggy",
+        "drizzle" => "drizzle",
+        "rain" => "rain",
+        "snow" => "snow",
+        "storm" => "thunderstorms",
+        _ => "cloudy",
+    };
+
     // ---------- Display ----------
 
     Control DisplayTab()
@@ -361,6 +430,10 @@ sealed class SettingsForm : Form
         _moonUrl.Text = _config.MoonrakerUrl ?? "";
         _moonKey.Text = _config.MoonrakerKey ?? "";
         _region.SelectedIndex = string.Equals(_config.BambuRegion, "china", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        _city.Text = _config.City;
+        _units.SelectedIndex = _config.Fahrenheit ? 1 : 0;
+        for (int i = 0; i < 3; i++)
+            _homeActions[i].SelectedIndex = Math.Max(0, Config.PcActions.ToList().FindIndex(a => a.Id == _config.HomeActions[i]));
         _brightness.Value = Math.Clamp((int)_config.Brightness, _brightness.Minimum, _brightness.Maximum);
         _brightnessValue.Text = $"{_brightness.Value * 100 / 255}%";
         int dim = Array.FindIndex(DimChoices, c => c.Seconds == _config.IdleDimS);
@@ -380,6 +453,15 @@ sealed class SettingsForm : Form
             Ui.Report(_moonStatus, false, "Enter the printer's address, like http://192.168.1.50:7125");
             return false;
         }
+        var home = _homeActions.Select(c => Config.PcActions[Math.Max(0, c.SelectedIndex)].Id).ToList();
+        if (home.Distinct().Count() != 3)
+        {
+            Ui.Report(_homeStatus, false, "Pick three different quick actions.");
+            return false;
+        }
+        var city = _city.Text.Trim();
+        bool fahrenheit = _units.SelectedIndex == 1;
+        bool weatherChanged = city != _config.City || fahrenheit != _config.Fahrenheit;
         var address = _address.Text.Trim();
         bool addressChanged = !string.Equals(address, _config.ManualAddress ?? "", StringComparison.OrdinalIgnoreCase);
 
@@ -388,6 +470,10 @@ sealed class SettingsForm : Form
         _config.MoonrakerUrl = url.Length > 0 ? url : null;
         _config.MoonrakerKey = _moonKey.Text.Trim() is { Length: > 0 } k ? k : null;
         if (_printer.SelectedItem is PrinterChoice p) _config.BambuSerial = p.Serial;
+        _config.City = city;
+        _config.Fahrenheit = fahrenheit;
+        _config.HomeActions = home;
+        if (weatherChanged) _app.WeatherSettingsChanged();
         _config.Brightness = (byte)_brightness.Value;
         if (_dim.SelectedIndex >= 0 && _dim.SelectedIndex < DimChoices.Length) _config.IdleDimS = DimChoices[_dim.SelectedIndex].Seconds;
 

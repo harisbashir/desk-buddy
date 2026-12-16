@@ -20,6 +20,7 @@ constexpr TypeName kTypes[] = {
     {"pair_confirm", MsgType::PairConfirm}, {"stats", MsgType::Stats}, {"media", MsgType::Media},
     {"apps", MsgType::Apps},         {"config", MsgType::Config}, {"ota_begin", MsgType::OtaBegin},
     {"ota_end", MsgType::OtaEnd},    {"bambu", MsgType::Bambu},
+    {"env", MsgType::Env},           {"pcctl", MsgType::PcCtl},
 };
 
 MsgType type_of(const char* t) {
@@ -61,8 +62,56 @@ void build_filter(MsgType type, JsonDocument& f) {
                             "bed_target", "color", "error", "token_expired"})
         f[k] = true;
       break;
+    case MsgType::Env:
+      f["now"] = true; f["utc_offset_s"] = true; f["h24"] = true; f["wx"] = true;
+      break;
+    case MsgType::PcCtl:
+      f["mic"] = true; f["muted"] = true; f["out"] = true; f["mac"] = true; f["home"] = true;
+      break;
     default: break;
   }
+}
+
+WeatherKind weather_kind(const char* s) {
+  const struct { const char* name; WeatherKind kind; } kKinds[] = {
+      {"clear", WeatherKind::Clear},     {"partly", WeatherKind::Partly}, {"cloudy", WeatherKind::Cloudy},
+      {"fog", WeatherKind::Fog},         {"drizzle", WeatherKind::Drizzle}, {"rain", WeatherKind::Rain},
+      {"snow", WeatherKind::Snow},       {"storm", WeatherKind::Storm},
+  };
+  if (s)
+    for (const auto& e : kKinds)
+      if (strcmp(e.name, s) == 0) return e.kind;
+  return WeatherKind::Cloudy;
+}
+
+PcAction pc_action(const char* s) {
+  const struct { const char* name; PcAction a; } kActions[] = {
+      {"mic", PcAction::Mic},   {"mute", PcAction::Mute},   {"output", PcAction::Output},
+      {"lock", PcAction::Lock}, {"sleep", PcAction::Sleep}, {"screenshot", PcAction::Screenshot},
+  };
+  if (s)
+    for (const auto& e : kActions)
+      if (strcmp(e.name, s) == 0) return e.a;
+  return PcAction::None;
+}
+
+int hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// "AA:BB:CC:DD:EE:FF" or with '-'.
+bool parse_mac(const char* s, uint8_t out[6]) {
+  if (!s || strlen(s) != 17) return false;
+  for (int i = 0; i < 6; ++i) {
+    const int hi = hex_digit(s[i * 3]), lo = hex_digit(s[i * 3 + 1]);
+    if (hi < 0 || lo < 0) return false;
+    if (i < 5 && s[i * 3 + 2] != ':' && s[i * 3 + 2] != '-') return false;
+    out[i] = static_cast<uint8_t>(hi << 4 | lo);
+  }
+  return true;
 }
 
 BambuPhase bambu_phase(const char* s) {
@@ -235,6 +284,45 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
       b.token_expired = doc["token_expired"] | false;
       break;
     }
+    case MsgType::Env: {
+      EnvMsg& e = out.env;
+      memset(&e, 0, sizeof e);
+      e.now = doc["now"] | static_cast<int64_t>(0);
+      const long off = doc["utc_offset_s"] | 0L;
+      e.utc_offset_s = off < -18 * 3600 || off > 18 * 3600 ? 0 : static_cast<int32_t>(off);
+      e.h24 = doc["h24"] | true;
+      JsonObjectConst wx = doc["wx"];
+      if (wx) {
+        e.has_wx = true;
+        e.temp = wx["temp"] | 0.0f;
+        e.hi = wx["hi"] | 0.0f;
+        e.lo = wx["lo"] | 0.0f;
+        e.kind = weather_kind(wx["kind"].as<const char*>());
+        e.day = wx["day"] | true;
+        copy(e.place, wx["place"]);
+        const long age = wx["age"] | 0L;
+        e.wx_age_s = age > 0 ? static_cast<uint32_t>(age) : 0;
+      }
+      break;
+    }
+    case MsgType::PcCtl: {
+      PcCtlMsg& p = out.pcctl;
+      memset(&p, 0, sizeof p);
+      p.has_mic = doc["mic"].is<bool>();
+      p.mic_muted = doc["mic"] | false;
+      p.muted = doc["muted"] | false;
+      copy(p.out, doc["out"]);
+      p.has_mac = parse_mac(doc["mac"].as<const char*>(), p.mac);
+      JsonArrayConst home = doc["home"].as<JsonArrayConst>();
+      if (home) {
+        for (int i = 0; i < kHomeActions; ++i) p.home[i] = pc_action(home[i].as<const char*>());
+      } else {
+        p.home[0] = PcAction::Mic;
+        p.home[1] = PcAction::Output;
+        p.home[2] = PcAction::Lock;
+      }
+      break;
+    }
     default: break;
   }
   out.type = type;
@@ -254,6 +342,23 @@ size_t protocol_write_cmd(char* buf, size_t cap, const char* cmd, int32_t arg) {
     return 0;
   }
   return static_cast<size_t>(n);
+}
+
+const char* pc_action_cmd(PcAction a) {
+  switch (a) {
+    case PcAction::Mic: return "pc.mic_toggle";
+    case PcAction::Mute: return "pc.mute_toggle";
+    case PcAction::Output: return "pc.output_next";
+    case PcAction::Lock: return "pc.lock";
+    case PcAction::Sleep: return "pc.sleep";
+    case PcAction::Screenshot: return "pc.screenshot";
+    default: return nullptr;
+  }
+}
+
+void wol_packet(const uint8_t mac[6], uint8_t out[102]) {
+  memset(out, 0xFF, 6);
+  for (int r = 0; r < 16; ++r) memcpy(out + 6 + r * 6, mac, 6);
 }
 
 bool protocol_frame_header(const uint8_t* data, size_t len, FrameHeader& out) {

@@ -171,6 +171,39 @@ unknown one `idle`. `color` is the active spool colour and is left out when
 there is no spool. `token_expired` asks the user to sign in again in the
 companion. When the session ends the board shows the printer as offline.
 
+### env (on connect, every 10 min, and when the weather changes)
+
+```json
+{"t":"env","now":1797436800,"utc_offset_s":-18000,"h24":false,
+ "wx":{"temp":7.4,"hi":9,"lo":-2.5,"kind":"rain","day":false,"place":"Springfield","age":120}}
+```
+
+`now` is unix time and `utc_offset_s` the PC's current offset from UTC (an
+offset beyond ±18 h is treated as 0). `h24` follows the Windows time format and
+defaults to `true`. The board keeps its clock from this, falling back to SNTP
+when it has internet but no companion. `wx` is left out when no city is set;
+`kind` is one of `clear`, `partly`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`,
+`storm` (unknown means `cloudy`), `day` defaults to `true`, and temperatures
+are in the units picked in the companion. `age` is the seconds since the
+companion last fetched the weather (0 if missing); the board hides weather more
+than 2 h old, so a forecast that stopped refreshing expires. The companion gets the weather from
+Open-Meteo by the city name; nothing else leaves the PC.
+
+### pcctl (on connect, on change, and when settings change)
+
+```json
+{"t":"pcctl","mic":true,"muted":false,"out":"Speakers (Realtek Audio)",
+ "mac":"0A:1B:2C:3D:4E:5F","home":["mic","output","lock"]}
+```
+
+`mic` is whether the default microphone is muted, or `null` when there is
+none. `muted` and `out` are the default playback device's mute and name. `mac`
+is the PC's network card for Wake-on-LAN; the board saves it and sends the
+magic packet (UDP broadcast, port 9) itself, since the companion is asleep
+then. A malformed `mac` is ignored. `home` names the three Home-page quick
+actions from `mic`, `mute`, `output`, `lock`, `sleep`, `screenshot`; without
+it the board shows `mic`, `output`, `lock`.
+
 ### ota_begin / ota_end
 
 ```json
@@ -197,7 +230,16 @@ the link survives the reboot; the board's fresh `hello` is the sign it is back.
 {"t":"cmd","cmd":"media.prev"}
 {"t":"cmd","cmd":"media.volume","value":40}
 {"t":"cmd","cmd":"app.launch","slot":2}
+{"t":"cmd","cmd":"pc.mic_toggle"}
+{"t":"cmd","cmd":"pc.mute_toggle"}
+{"t":"cmd","cmd":"pc.output_next"}
+{"t":"cmd","cmd":"pc.lock"}
+{"t":"cmd","cmd":"pc.sleep"}
+{"t":"cmd","cmd":"pc.screenshot"}
 ```
+
+`pc.output_next` makes the next active playback device the default.
+`pc.sleep` is only sent after the person confirms on the board.
 
 The companion launches only the entry it configured for `slot`; it never
 runs a command sent by the board.

@@ -24,7 +24,7 @@ constexpr float kCpuHot = 85.0f;  // °C: ring and temperature turn orange at or
 constexpr float kGpuHot = 83.0f;
 constexpr int kIconSrc = 48, kIcon = 28;
 constexpr int kLeftX = 8, kLeftW = 136;
-constexpr int kTileX = 150, kTileW = 58, kTileH = 68, kTileGap = 4, kTileY = 10;
+constexpr int kTileX = theme::kContentWidth - 8 - 2 * 58 - 4, kTileW = 58, kTileH = 68, kTileGap = 4, kTileY = 10;
 
 struct Gauge {
   lv_obj_t* ring;

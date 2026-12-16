@@ -71,7 +71,38 @@ struct OtaBeginMsg {
   char sha256[65];
 };
 
-enum class MsgType { Hello, Auth, PairRequest, PairConfirm, Stats, Media, Apps, Config, OtaBegin, OtaEnd, Bambu, Unknown };
+enum class WeatherKind : uint8_t { Clear, Partly, Cloudy, Fog, Drizzle, Rain, Snow, Storm };
+
+// Time and weather from the PC. Temperatures are in the PC's chosen unit.
+struct EnvMsg {
+  int64_t now;           // unix seconds (UTC)
+  int32_t utc_offset_s;  // local = now + offset; 0 if out of range
+  bool h24;              // the PC's clock style
+  bool has_wx;           // false when no city is set in the PC app
+  float temp, hi, lo;
+  WeatherKind kind;
+  bool day;
+  char place[32];
+  uint32_t wx_age_s;  // seconds since the PC last fetched the weather; 0 if not sent
+};
+
+// One-tap PC actions (Home quick actions, Actions page).
+enum class PcAction : uint8_t { None, Mic, Mute, Output, Lock, Sleep, Screenshot };
+constexpr int kHomeActions = 3;
+
+struct PcCtlMsg {
+  bool has_mic;    // false: no microphone
+  bool mic_muted;
+  bool muted;      // speakers muted
+  char out[40];    // default playback device name
+  bool has_mac;    // for Wake-on-LAN
+  uint8_t mac[6];
+  PcAction home[kHomeActions];
+};
+
+enum class MsgType {
+  Hello, Auth, PairRequest, PairConfirm, Stats, Media, Apps, Config, OtaBegin, OtaEnd, Bambu, Env, PcCtl, Unknown
+};
 
 struct ParsedMsg {
   MsgType type;
@@ -86,6 +117,8 @@ struct ParsedMsg {
     ConfigMsg config;
     OtaBeginMsg ota_begin;
     BambuState bambu;
+    EnvMsg env;
+    PcCtlMsg pcctl;
   };
 };
 
@@ -96,6 +129,12 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out);
 // Writes {"t":"cmd","cmd":<cmd>} plus "slot" (app.launch) or "value" (others)
 // when arg >= 0. Returns bytes written (without NUL), 0 if it does not fit.
 size_t protocol_write_cmd(char* buf, size_t cap, const char* cmd, int32_t arg);
+
+// Command the PC runs for an action ("pc.lock"); nullptr for None.
+const char* pc_action_cmd(PcAction a);
+
+// Wake-on-LAN magic packet: 6 × 0xFF then the MAC 16 times (102 bytes).
+void wol_packet(const uint8_t mac[6], uint8_t out[102]);
 
 // Binary frames: kind byte + 4-byte little-endian id + payload.
 enum class FrameKind : uint8_t { Art = 0x01, Icon = 0x02, OtaChunk = 0x03 };

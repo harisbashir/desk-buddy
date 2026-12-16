@@ -1,7 +1,7 @@
 #pragma once
 #include <lvgl.h>
 
-// Left rail (48 px) + content area (272×240). Pages come from the registry.
+// Left icon rail (40 px) + content area (280×240). Pages come from the registry.
 void shell_create();
 void shell_show_page(const char* id);
 // Pushed views fill the content area above the current page; the rail stays visible.
