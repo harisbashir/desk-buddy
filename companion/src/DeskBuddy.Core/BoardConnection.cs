@@ -76,10 +76,12 @@ public sealed class BoardConnection
                 await transport.DisposeAsync().ConfigureAwait(false);
             }
             if (ct.IsCancellationRequested) break;
-            SetStatus(ConnectionStatus.Offline);
             var wait = Backoff[Math.Min(attempt, Backoff.Length - 1)];
             attempt++;
-            try { await Task.Delay(wait, _time, ct).ConfigureAwait(false); }
+            // The retry timer starts before Offline is announced, so whoever sees Offline sees the full wait.
+            var delay = Task.Delay(wait, _time, ct);
+            SetStatus(ConnectionStatus.Offline);
+            try { await delay.ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
     }
