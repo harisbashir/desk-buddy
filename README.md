@@ -28,6 +28,12 @@ pio test -e native     # host unit tests
 pio run -e cyd -t upload
 ```
 
+## Hardware notes
+
+- Board: ESP32-2432S028 ("CYD"), USB-C variant, CH340 serial.
+- Panel: ST7789 driver (`-DDB_PANEL_ST7789`), confirmed with `invert=0`, `bgr=0`. If another CYD shows wrong colours, press BOOT on the bring-up screen to cycle invert/BGR; the choice is saved to NVS. Build with `-DDB_PANEL_ILI9341` for ILI9341 boards.
+- Touch: XPT2046 on its own SPI bus, calibrated on first boot (stored in NVS).
+
 ## Licence
 
 MIT. Fonts and icons keep their own licences (see `tools/fonts/README.md`).
