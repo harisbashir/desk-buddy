@@ -1,115 +1,82 @@
-// Bring-up firmware (Task 2): colour bars + touch crosshair + panel option cycling.
+// Type specimen (Task 3): every text style, the numerals and the icon set.
 #include <Arduino.h>
 #include <lvgl.h>
 
 #include "board_pins.h"
 #include "hal/display.h"
+#include "ui/theme.h"
 
 namespace {
-struct Swatch { uint32_t hex; const char* name; };
-constexpr Swatch kSwatches[] = {
-    {0x000000, "bg"},      {0x1C1C1E, "card"},    {0x2C2C2E, "control"},
-    {0xFFFFFF, "label"},   {0xA1A1A6, "second"},  {0x0A84FF, "accent"},
-    {0x30D158, "ok"},      {0xFF9F0A, "warn"},    {0xFF453A, "destr"},
-};
-constexpr int kBootPin = 0;
+lv_obj_t* g_num44 = nullptr;
+lv_obj_t* g_num32 = nullptr;
 
-lv_obj_t* g_cross_h = nullptr;
-lv_obj_t* g_cross_v = nullptr;
-lv_obj_t* g_info = nullptr;
-uint32_t g_taps = 0;
-
-void update_info(int x, int y) {
-  const PanelOptions o = display_panel_options();
-  lv_label_set_text_fmt(g_info, "invert=%d bgr=%d  taps=%lu  x=%d y=%d  (BOOT cycles)",
-                        o.invert, o.bgr, (unsigned long)g_taps, x, y);
+lv_obj_t* text(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* s) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, color, 0);
+  lv_label_set_text(l, s);
+  return l;
 }
 
-void on_press(lv_event_t* e) {
-  lv_point_t p;
-  lv_indev_get_point(lv_indev_active(), &p);
-  if (lv_event_get_code(e) == LV_EVENT_CLICKED) g_taps++;
-  lv_obj_set_pos(g_cross_h, p.x - 10, p.y);
-  lv_obj_set_pos(g_cross_v, p.x, p.y - 10);
-  update_info(p.x, p.y);
-}
-
-void build_screen() {
+void build_specimen() {
   lv_obj_t* scr = lv_screen_active();
-  lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
-  lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(scr, 8, 0);
+  lv_obj_set_style_pad_row(scr, 2, 0);
 
-  const int n = sizeof(kSwatches) / sizeof(kSwatches[0]);
-  const int bar_h = 200 / n;
-  for (int i = 0; i < n; ++i) {
-    lv_obj_t* bar = lv_obj_create(scr);
-    lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, DB_SCREEN_W, bar_h);
-    lv_obj_set_pos(bar, 0, i * bar_h);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(kSwatches[i].hex), 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t* lbl = lv_label_create(bar);
-    const bool light = kSwatches[i].hex == 0xFFFFFF || kSwatches[i].hex == 0xA1A1A6 ||
-                       kSwatches[i].hex == 0x30D158 || kSwatches[i].hex == 0xFF9F0A;
-    lv_obj_set_style_text_color(lbl, lv_color_hex(light ? 0x000000 : 0xFFFFFF), 0);
-    lv_label_set_text_fmt(lbl, "#%06lX  %s", (unsigned long)kSwatches[i].hex, kSwatches[i].name);
-    lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 8, 0);
-  }
+  text(scr, &db_font_title, theme::label(), "Sovol SV06 Printing");
+  text(scr, &db_font_headline, theme::label(), "Headline: Keep Printing");
+  text(scr, &db_font_body, theme::label(), "Body: Nozzle 215° · Bed 60° — café");
+  text(scr, &db_font_caption, theme::secondary(), "CAPTION · ELAPSED 1:24 · LAYER 42/180");
 
-  g_info = lv_label_create(scr);
-  lv_obj_set_style_text_color(g_info, lv_color_hex(0xFFFFFF), 0);
-  lv_obj_set_width(g_info, DB_SCREEN_W - 8);
-  lv_label_set_long_mode(g_info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(g_info, 4, 202);
+  lv_obj_t* row = lv_obj_create(scr);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 12, 0);
+  g_num44 = text(row, &db_font_num44, theme::label(), "42%");
+  g_num32 = text(row, &db_font_num32, theme::accent(), "1:24");
 
-  g_cross_h = lv_obj_create(scr);
-  lv_obj_remove_style_all(g_cross_h);
-  lv_obj_set_size(g_cross_h, 21, 1);
-  g_cross_v = lv_obj_create(scr);
-  lv_obj_remove_style_all(g_cross_v);
-  lv_obj_set_size(g_cross_v, 1, 21);
-  for (lv_obj_t* o : {g_cross_h, g_cross_v}) {
-    lv_obj_set_style_bg_color(o, lv_color_hex(0xFF00FF), 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_pos(o, -50, -50);
-  }
+  lv_obj_t* icons = text(scr, &db_icons_28, theme::label(),
+                         ICON_CPU ICON_GPU ICON_RAM ICON_MUSIC ICON_PRINTER ICON_PLAY ICON_PAUSE
+                             ICON_PREV ICON_NEXT ICON_HOME);
+  lv_obj_set_style_text_letter_space(icons, 4, 0);
+  lv_obj_set_width(icons, LV_PCT(100));
+  lv_label_set_long_mode(icons, LV_LABEL_LONG_WRAP);
+  lv_obj_t* icons2 = text(scr, &db_icons_20, theme::secondary(),
+                          ICON_FAN ICON_THERMO ICON_FLAME ICON_STOP ICON_FILE ICON_BACK ICON_MORE
+                              ICON_VOLUME ICON_WIFI_OFF ICON_ALERT ICON_LOCK ICON_SPOOL);
+  lv_obj_set_style_text_letter_space(icons2, 6, 0);
 
-  lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(scr, on_press, LV_EVENT_PRESSING, nullptr);
-  lv_obj_add_event_cb(scr, on_press, LV_EVENT_CLICKED, nullptr);
-  update_info(0, 0);
+  lv_obj_t* status = lv_obj_create(scr);
+  lv_obj_remove_style_all(status);
+  lv_obj_set_size(status, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(status, 10, 0);
+  text(status, &db_font_caption, theme::ok(), "OK");
+  text(status, &db_font_caption, theme::warning(), "WARNING");
+  text(status, &db_font_caption, theme::destructive(), "DESTRUCTIVE");
 }
 
-void poll_boot_button() {
-  static bool last = true;
-  static uint32_t last_ms = 0;
-  const bool now = digitalRead(kBootPin);
-  if (last && !now && millis() - last_ms > 250) {
-    last_ms = millis();
-    PanelOptions o = display_panel_options();
-    const int combo = ((o.invert ? 1 : 0) | (o.bgr ? 2 : 0)) + 1;
-    o.invert = combo & 1;
-    o.bgr = (combo >> 1) & 1;
-    display_set_panel_options(o, true);
-    update_info(0, 0);
-    Serial.printf("panel options: invert=%d bgr=%d\n", o.invert, o.bgr);
-  }
-  last = now;
+void tick_numbers(lv_timer_t*) {
+  static uint32_t n = 0;
+  n++;
+  lv_label_set_text_fmt(g_num44, "%lu%%", (unsigned long)(n % 101));
+  lv_label_set_text_fmt(g_num32, "%lu:%02lu", (unsigned long)(n / 60 % 10), (unsigned long)(n % 60));
 }
 }  // namespace
 
 void setup() {
   Serial.begin(115200);
-  pinMode(kBootPin, INPUT_PULLUP);
   display_begin();
-  build_screen();
-  Serial.println("desk-buddy bring-up ready");
+  theme::apply(lv_display_get_default());
+  build_specimen();
+  lv_timer_create(tick_numbers, 250, nullptr);
+  Serial.println("desk-buddy type specimen ready");
 }
 
 void loop() {
-  poll_boot_button();
   display_loop();
   delay(5);
 }
