@@ -14,6 +14,7 @@
 #include "hal/display.h"
 #include "pairing.h"
 #include "protocol.h"
+#include "services/bambu.h"
 #include "services/moonraker.h"
 #include "services/settings.h"
 
@@ -58,7 +59,7 @@ struct Pairing {
 LinkState g_link{};
 ParsedMsg g_msg;  // ~1.3 KB: keep it off the loop task's stack
 
-char g_line[kMaxText + 1];
+char* g_line = nullptr;  // kMaxText + 1, on the heap: static DRAM is full
 size_t g_line_len = 0;
 bool g_line_overflow = false;
 
@@ -188,6 +189,8 @@ void apply_config(const ConfigMsg& c) {
     memcpy(s.bambu_uid, c.bambu_uid, sizeof s.bambu_uid);
     memcpy(s.bambu_serial, c.bambu_serial, sizeof s.bambu_serial);
     memcpy(s.bambu_region, c.bambu_region, sizeof s.bambu_region);
+    settings_save();
+    bambu_reconfigure();
   }
   if (c.has_brightness) {
     s.brightness = c.brightness;
@@ -330,6 +333,11 @@ void handle_usb_line(const char* line, size_t len) {
 }
 
 void poll_usb() {
+  if (!g_line) {
+    if (!Serial.available()) return;
+    g_line = static_cast<char*>(malloc(kMaxText + 1));
+    if (!g_line) return;
+  }
   while (Serial.available()) {
     int c = Serial.read();
     if (c < 0) break;

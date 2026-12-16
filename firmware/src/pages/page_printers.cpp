@@ -1,5 +1,5 @@
 // Printers overview: one card per printer. The Sovol card opens its control
-// view; the A1 mini card is status only. Also drives the rail's print pill.
+// view; the A1 mini card is cloud status only. Also drives the rail's print pill.
 #include <lvgl.h>
 
 #include <cmath>
@@ -11,6 +11,7 @@
 #include "page_registry.h"
 #include "pages/pages.h"
 #include "pages/sovol/sovol_view.h"
+#include "services/bambu.h"
 #include "services/moonraker.h"
 #include "ui/shell.h"
 #include "ui/theme.h"
@@ -33,6 +34,8 @@ struct Card {
   lv_obj_t* nozzle;
   lv_obj_t* bed;
   lv_obj_t* footer;
+  lv_obj_t* swatch;  // Bambu: loaded filament colour
+  lv_obj_t* note;    // Bambu: "Cloud · read-only" or the HMS error
 };
 
 Card g_sovol{};
@@ -154,17 +157,35 @@ void create(void* parent) {
 
   g_bambu = make_card(root, 2 * theme::kGap + kCardW, "A1 mini");
   lv_label_set_long_mode(g_bambu.detail, LV_LABEL_LONG_WRAP);
-  set_text(g_bambu.status, "Not set up");
-  set_text(g_bambu.detail, "Sign in from Desk Buddy on your PC.");
+  add_live(g_bambu);
   lv_obj_t* spacer2 = lv_obj_create(g_bambu.root);
   lv_obj_remove_style_all(spacer2);
   lv_obj_set_width(spacer2, 1);
   lv_obj_set_flex_grow(spacer2, 1);
-  text(g_bambu.root, &db_font_caption, theme::secondary(), "Cloud · read-only");
+  lv_obj_t* frow = lv_obj_create(g_bambu.root);
+  lv_obj_remove_style_all(frow);
+  lv_obj_set_size(frow, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(frow, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(frow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(frow, 6, 0);
+  lv_obj_remove_flag(frow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(frow, LV_OBJ_FLAG_CLICKABLE);
+  g_bambu.swatch = lv_obj_create(frow);
+  lv_obj_remove_style_all(g_bambu.swatch);
+  lv_obj_set_size(g_bambu.swatch, 12, 12);
+  lv_obj_set_style_radius(g_bambu.swatch, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(g_bambu.swatch, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(g_bambu.swatch, 1, 0);
+  lv_obj_set_style_border_color(g_bambu.swatch, theme::secondary(), 0);  // black filament stays visible
+  g_bambu.note = text(frow, &db_font_caption, theme::secondary(), "Cloud · read-only");
+  lv_obj_set_flex_grow(g_bambu.note, 1);
+  lv_label_set_long_mode(g_bambu.note, LV_LABEL_LONG_WRAP);
 
   // First paint from whatever the client already has.
   SovolState s = moonraker_state();
   bus_publish(Topic::Sovol, &s);
+  BambuState b = bambu_state();
+  bus_publish(Topic::Bambu, &b);
 }
 
 lv_color_t phase_color(PrintPhase p) {
@@ -191,19 +212,33 @@ const char* phase_name(PrintPhase p) {
   return "";
 }
 
-void update_pill(const PrinterState& p) {
-  const bool job = p.filename[0] != 0;
-  const int pct = static_cast<int>(p.progress * 100.0f);
-  if (p.phase == PrintPhase::Printing) shell_set_print_pill(true, pct, theme::ok());
-  else if (p.phase == PrintPhase::Paused) shell_set_print_pill(true, pct, theme::warning());
-  else if (p.phase == PrintPhase::Error && job) shell_set_print_pill(true, pct, theme::destructive());
+// The pill follows the Sovol; the A1 mini gets it only when the Sovol has no job.
+// Only the few fields the pill needs: full state copies would cost static RAM.
+struct PillInput {
+  PrintPhase sovol = PrintPhase::Offline;
+  bool sovol_job = false;
+  int sovol_pct = 0;
+  BambuPhase bambu = BambuPhase::NotSetUp;
+  int bambu_pct = 0;
+} g_pill;
+
+void update_pill() {
+  const PillInput& p = g_pill;
+  if (p.sovol == PrintPhase::Printing) shell_set_print_pill(true, p.sovol_pct, theme::ok());
+  else if (p.sovol == PrintPhase::Paused) shell_set_print_pill(true, p.sovol_pct, theme::warning());
+  else if (p.sovol == PrintPhase::Error && p.sovol_job) shell_set_print_pill(true, p.sovol_pct, theme::destructive());
+  else if (p.bambu == BambuPhase::Printing) shell_set_print_pill(true, p.bambu_pct, theme::ok());
+  else if (p.bambu == BambuPhase::Paused) shell_set_print_pill(true, p.bambu_pct, theme::warning());
   else shell_set_print_pill(false, 0, theme::ok());
 }
 
 void on_sovol(Topic, const void* payload, void*) {
   const auto& s = *static_cast<const SovolState*>(payload);
   const PrinterState& p = s.printer;
-  update_pill(p);
+  g_pill.sovol = p.phase;
+  g_pill.sovol_job = p.filename[0] != 0;
+  g_pill.sovol_pct = static_cast<int>(p.progress * 100.0f);
+  update_pill();
   Card& c = g_sovol;
   if (!c.root) return;
 
@@ -252,10 +287,95 @@ void on_sovol(Topic, const void* payload, void*) {
   snprintf(buf, sizeof buf, "Bed %s", a);
   set_text(c.bed, buf);
 }
+lv_color_t bambu_color(BambuPhase p) {
+  switch (p) {
+    case BambuPhase::Printing: return theme::ok();
+    case BambuPhase::Preparing:
+    case BambuPhase::Paused: return theme::warning();
+    case BambuPhase::Failed: return theme::destructive();
+    default: return theme::secondary();
+  }
+}
+
+const char* bambu_name(BambuPhase p) {
+  switch (p) {
+    case BambuPhase::NotSetUp: return "Not set up";
+    case BambuPhase::Offline: return "Offline";
+    case BambuPhase::Idle: return "Ready";
+    case BambuPhase::Preparing: return "Preparing";
+    case BambuPhase::Printing: return "Printing";
+    case BambuPhase::Paused: return "Paused";
+    case BambuPhase::Finished: return "Finished";
+    case BambuPhase::Failed: return "Failed";
+  }
+  return "";
+}
+
+void on_bambu(Topic, const void* payload, void*) {
+  const auto& b = *static_cast<const BambuState*>(payload);
+  g_pill.bambu = b.phase;
+  g_pill.bambu_pct = b.percent;
+  update_pill();
+  Card& c = g_bambu;
+  if (!c.root) return;
+
+  if (b.phase == BambuPhase::NotSetUp || b.token_expired) {
+    set_text(c.status, b.token_expired ? "Signed out" : "Not set up");
+    lv_obj_set_style_bg_color(c.dot, b.token_expired ? theme::warning() : theme::secondary(), 0);
+    lv_label_set_long_mode(c.detail, LV_LABEL_LONG_WRAP);
+    set_text(c.detail, b.token_expired ? "Sign in again in Desk Buddy on your PC." : "Sign in from Desk Buddy on your PC.");
+    show(c.live, false);
+    show(c.swatch, false);
+    set_text(c.note, "Cloud · read-only");
+    lv_obj_set_style_text_color(c.note, theme::secondary(), 0);
+    return;
+  }
+  show(c.live, true);
+  lv_label_set_long_mode(c.detail, LV_LABEL_LONG_DOT);
+  set_text(c.status, bambu_name(b.phase));
+  lv_obj_set_style_bg_color(c.dot, bambu_color(b.phase), 0);
+
+  const bool offline = b.phase == BambuPhase::Offline;
+  const bool running = b.phase == BambuPhase::Printing || b.phase == BambuPhase::Paused ||
+                       b.phase == BambuPhase::Preparing;
+  const bool has_job = running || b.phase == BambuPhase::Finished || b.phase == BambuPhase::Failed;
+  if (offline) set_text(c.detail, "Off or out of reach");
+  else set_text(c.detail, has_job && b.filename[0] ? b.filename : "No print");
+  lv_obj_set_style_opa(c.live, offline ? LV_OPA_40 : LV_OPA_COVER, 0);
+
+  char buf[64], a[16];
+  const int pct = has_job ? b.percent : 0;
+  ring_gauge_set(c.ring, pct, bambu_color(b.phase));
+  snprintf(buf, sizeof buf, "%d%%", pct);
+  set_text(c.pct, buf);
+  if (running && b.phase != BambuPhase::Preparing) {
+    format_duration(b.remaining_min * 60, a, sizeof a, false);
+    set_text(c.left, a);
+    if (b.layer_total > 0) snprintf(buf, sizeof buf, "L %d/%d", b.layer, b.layer_total);
+    else snprintf(buf, sizeof buf, "left");
+    set_text(c.layer, buf);
+  } else {
+    set_text(c.left, "");
+    set_text(c.layer, "");
+  }
+  format_temp(b.nozzle, a, sizeof a);
+  snprintf(buf, sizeof buf, "Nozzle %s", a);
+  set_text(c.nozzle, buf);
+  format_temp(b.bed, a, sizeof a);
+  snprintf(buf, sizeof buf, "Bed %s", a);
+  set_text(c.bed, buf);
+
+  show(c.swatch, b.ams_color != 0 && !offline);
+  if (b.ams_color) lv_obj_set_style_bg_color(c.swatch, lv_color_hex(b.ams_color & 0xFFFFFF), 0);
+  const bool err = b.error[0] && !offline;
+  set_text(c.note, err ? b.error : "Cloud · read-only");
+  lv_obj_set_style_text_color(c.note, err ? theme::destructive() : theme::secondary(), 0);
+}
 }  // namespace
 
 void page_printers_register() {
   registry_add(PageInfo{"printers", "Printers", 0xE141 /* printer */, 30, create, nullptr, nullptr});
   bus_subscribe(Topic::Sovol, on_sovol, nullptr);
+  bus_subscribe(Topic::Bambu, on_bambu, nullptr);
   sovol_view_init();
 }
