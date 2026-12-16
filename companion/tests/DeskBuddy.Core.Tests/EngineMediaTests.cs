@@ -25,10 +25,12 @@ public class EngineMediaTests
     {
         var rig = await Rig.ConnectedAsync();
         var media = new FakeMedia();
-        _ = new Engine(rig.Conn, new FakeStats(), media, new Config(), rig.Time).RunAsync(rig.Token);
+        _ = new Engine(rig.Conn, new FakeStats(), media, new FakeLauncher(), new Config(), rig.Time).RunAsync(rig.Token);
         await Wait.Until(() => rig.Current.SentTypes().Contains("media"), "initial media");
         return (rig, media);
     }
+
+    static List<byte[]> ArtFrames(FakeTransport t) { lock (t.SentBinary) return t.SentBinary.Where(f => f[0] == 0x01).ToList(); }
 
     static int Count(FakeTransport t, string type) => t.SentTypes().Count(x => x == type);
 
@@ -52,8 +54,8 @@ public class EngineMediaTests
         await using var _ = rig;
         media.Raise(Song, Art(0x80));
         await Wait.Until(() => Count(rig.Current, "media") == 2, "media");
-        Assert.Single(rig.Current.SentBinary);
-        var frame = rig.Current.SentBinary[0];
+        Assert.Single(ArtFrames(rig.Current));
+        var frame = ArtFrames(rig.Current)[0];
         Assert.Equal(0x01, frame[0]);
         var id = BitConverter.ToUInt32(frame, 1);
         Assert.NotEqual(0u, id);
@@ -61,7 +63,7 @@ public class EngineMediaTests
 
         media.Raise(Song with { Title = "Next song" }, Art(0x10));
         await Wait.Until(() => Count(rig.Current, "media") == 3, "media 2");
-        Assert.Equal(2, rig.Current.SentBinary.Count);
+        Assert.Equal(2, ArtFrames(rig.Current).Count);
         Assert.NotEqual(id, rig.Current.LastSent("media").GetProperty("art_id").GetUInt32());
     }
 
@@ -73,7 +75,7 @@ public class EngineMediaTests
         media.Raise(Song, Art(0x80));
         media.Raise(Song with { PositionS = 11 }, Art(0x80));
         await Wait.Until(() => Count(rig.Current, "media") == 3, "media");
-        Assert.Single(rig.Current.SentBinary);
+        Assert.Single(ArtFrames(rig.Current));
         Assert.NotEqual(0u, rig.Current.LastSent("media").GetProperty("art_id").GetUInt32());
     }
 
@@ -112,14 +114,14 @@ public class EngineMediaTests
         var (rig, media) = await StartAsync();
         await using var _ = rig;
         media.Raise(Song, Art(0x80));
-        await Wait.Until(() => rig.Current.SentBinary.Count == 1, "art");
+        await Wait.Until(() => ArtFrames(rig.Current).Count == 1, "art");
         rig.Current.Drop();
         await Wait.Until(() => rig.Conn.Status == ConnectionStatus.Offline, "offline");
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await Wait.Until(() => rig.Attempts == 2 && rig.Current.Connected, "reconnect");
         rig.Current.Board(Rig.Hello(true));
         rig.Current.Board("""{"t":"auth_ok"}""");
-        await Wait.Until(() => rig.Current.SentTypes().Contains("media") && rig.Current.SentBinary.Count == 1, "resend");
+        await Wait.Until(() => rig.Current.SentTypes().Contains("media") && ArtFrames(rig.Current).Count == 1, "resend");
         Assert.Equal("Song", rig.Current.LastSent("media").GetProperty("title").GetString());
     }
 
@@ -134,11 +136,11 @@ public class EngineMediaTests
         rig.Current.Board("""{"t":"auth_ok"}""");
         await Wait.Until(() => rig.Conn.Status == ConnectionStatus.Connected, "connected");
         var media = new FakeMedia();
-        _ = new Engine(rig.Conn, new FakeStats(), media, new Config(), rig.Time).RunAsync(rig.Token);
+        _ = new Engine(rig.Conn, new FakeStats(), media, new FakeLauncher(), new Config(), rig.Time).RunAsync(rig.Token);
         media.Raise(Song, Art(0x80));
         await Wait.Until(() => rig.Current.SentTypes().Count(x => x == "media") >= 1 &&
                                rig.Current.LastSent("media").GetProperty("title").GetString() == "Song", "media");
-        Assert.Empty(rig.Current.SentBinary);
+        Assert.Empty(ArtFrames(rig.Current));
         Assert.Equal(0u, rig.Current.LastSent("media").GetProperty("art_id").GetUInt32());
     }
 }

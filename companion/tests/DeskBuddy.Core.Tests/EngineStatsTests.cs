@@ -22,7 +22,7 @@ public class EngineStatsTests
     public async Task SendsStatsEverySecond_WhenConnected()
     {
         await using var rig = await Rig.ConnectedAsync();
-        var engine = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new Config(), rig.Time);
+        var engine = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), new Config(), rig.Time);
         var run = engine.RunAsync(rig.Token);
         for (int i = 1; i <= 3; i++)
         {
@@ -44,7 +44,7 @@ public class EngineStatsTests
         await Wait.Until(() => rig.Attempts == 1 && rig.Current.Connected, "connect");
         rig.Current.Board(Rig.Hello(false));
         await Wait.Until(() => rig.Conn.Status == ConnectionStatus.NeedsPairing, "needs pairing");
-        var engine = new Engine(rig.Conn, stats, new FakeMedia(), new Config(), rig.Time);
+        var engine = new Engine(rig.Conn, stats, new FakeMedia(), new FakeLauncher(), new Config(), rig.Time);
         var run = engine.RunAsync(rig.Token);
         for (int i = 0; i < 3; i++) { rig.Time.Advance(TimeSpan.FromSeconds(1)); await Task.Delay(20); }
         Assert.Equal(0, StatsSent(rig.Current));
