@@ -1,0 +1,115 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Tag must match the firmware version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          fw=$(sed -n 's/.*-DDB_VERSION=\\"\([^\\]*\)\\".*/\1/p' firmware/platformio.ini)
+          if [ "$fw" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match DB_VERSION $fw in firmware/platformio.ini"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  firmware:
+    needs: version
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - run: pio test -e native
+      - run: pio run -e cyd
+      - name: Collect images
+        run: |
+          mkdir -p ../out/firmware
+          cp .pio/build/cyd/bootloader.bin .pio/build/cyd/partitions.bin .pio/build/cyd/firmware.bin ../out/firmware/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin ../out/firmware/
+          python ~/.platformio/packages/tool-esptoolpy/esptool.py --chip esp32 merge_bin \
+            -o ../out/desk-buddy-full.bin --flash_mode dio --flash_freq 40m --flash_size 4MB \
+            0x1000 ../out/firmware/bootloader.bin 0x8000 ../out/firmware/partitions.bin \
+            0xe000 ../out/firmware/boot_app0.bin 0x10000 ../out/firmware/firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: out/
+
+  companion:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: >
+          dotnet publish companion/src/DeskBuddy.Companion -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ needs.version.outputs.version }} -o out --nologo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion
+          path: out/DeskBuddy.exe
+
+  release:
+    needs: [version, firmware, companion]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/companion/DeskBuddy.exe
+            dist/firmware/firmware/firmware.bin
+            dist/firmware/desk-buddy-full.bin
+
+  pages:
+    needs: [version, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: fw
+      - name: Assemble the flasher site
+        run: |
+          mkdir -p site
+          cp web-flasher/* site/
+          cp -r fw/firmware site/firmware
+          sed -i 's/"version": "0.0.0"/"version": "${{ needs.version.outputs.version }}"/' site/manifest.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
