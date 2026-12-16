@@ -1,0 +1,10 @@
+.pio/
+.vscode/
+*.local.*
+secrets*
+bin/
+obj/
+.superpowers/
+__pycache__/
+.venv/
+tools/fonts/.cache/

@@ -1,0 +1,57 @@
+# Desk Buddy
+
+A touchscreen desk companion built on the ESP32 "Cheap Yellow Display" (ESP32-2432S028, 2.8" 320×240).
+
+- **PC**: CPU, RAM and GPU load and temperatures from a Windows PC, plus one-tap app launchers.
+- **Music**: what's playing (Spotify or any Windows media session) with play/pause, next, previous and volume.
+- **Printers**: live status and full controls for a Klipper/Moonraker printer, and read-only status for a Bambu Lab printer via Bambu's cloud.
+- Pages are modules, so new ones are easy to add.
+
+It talks to your PC over Wi-Fi, so it can sit anywhere with USB-C power; plugged into the PC, it also works over USB. A small Windows tray app (the companion) sends PC stats and media info and runs the button actions.
+
+## Install
+
+**1. Flash the board.** Open the [web installer](https://harisbashir.github.io/desk-buddy/) in Chrome or Edge, plug the CYD in with a USB-C data cable, click **Connect & Install** and pick its serial port. Re-installing keeps Wi-Fi and pairing. (Without a browser: `esptool.py --chip esp32 write_flash 0x0 desk-buddy-full.bin` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest); this full image also wipes saved settings.)
+
+**2. Join Wi-Fi.** On first boot Desk Buddy shows a Wi-Fi setup screen. Join the `DeskBuddy-Setup` network on your phone; a setup page opens where you pick your home network.
+
+**3. Install the Windows app.** Download `DeskBuddy.exe` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest) and run it. Windows SmartScreen may warn about an unrecognised app because it isn't code-signed: choose **More info › Run anyway**. It copies itself to `%LOCALAPPDATA%\DeskBuddy`, starts with Windows and lives in the tray. No admin rights needed.
+
+**4. Pair.** Desk Buddy shows a six-digit code; type it into the window the tray app opens. Done: stats, music and app buttons appear.
+
+**Settings** (double-click the tray icon): app buttons (up to six), your Moonraker address and optional API key, Bambu Lab sign-in (your password is never stored), brightness and dimming, and updates. **Check for Updates** on the Board tab updates both the app and, over Wi-Fi, the board's firmware.
+
+If the app can't find the board (some routers and firewalls block `desk-buddy.local`), enter the address Desk Buddy shows when you press and hold its side rail into Settings › Board › Address.
+
+CPU temperature needs LibreHardwareMonitor's driver, which needs admin rights; without it the board shows "—".
+
+## Releasing
+
+Bump `DB_VERSION` in `firmware/platformio.ini` (and `<Version>` in the companion project), then push a tag `vX.Y.Z` that matches. The `release` workflow builds `DeskBuddy.exe`, `firmware.bin` and `desk-buddy-full.bin`, publishes a GitHub Release and deploys the web installer to GitHub Pages (Settings › Pages › Source: GitHub Actions).
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `firmware/` | PlatformIO project for the ESP32 (LVGL 9 + LovyanGFX) |
+| `companion/` | Windows tray app (.NET 8) |
+| `tools/` | Font/icon generation, a fake companion for testing |
+| `docs/` | Protocol, how to add a page, design and plans |
+
+## Building the firmware
+
+```sh
+cd firmware
+pio test -e native     # host unit tests
+pio run -e cyd -t upload
+```
+
+## Hardware notes
+
+- Board: ESP32-2432S028 ("CYD"), USB-C variant, CH340 serial.
+- Panel: ST7789 driver (`-DDB_PANEL_ST7789`), confirmed with `invert=0`, `bgr=0`. If another CYD shows wrong colours, press BOOT on the bring-up screen to cycle invert/BGR; the choice is saved to NVS. Build with `-DDB_PANEL_ILI9341` for ILI9341 boards.
+- Touch: XPT2046 on its own SPI bus, calibrated on first boot (stored in NVS).
+
+## Licence
+
+MIT. Fonts and icons keep their own licences (see `tools/fonts/README.md`).
