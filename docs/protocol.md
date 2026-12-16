@@ -116,7 +116,9 @@ temperature means unknown (shown as "—").
 
 `position` and `duration` in seconds, missing = unknown. `volume` 0–100
 (system volume). `art_id` identifies the album art sent as a binary frame;
-0 = no art.
+0 = no art. An empty `title` means no media session: the board shows
+"Nothing playing". Send the art frame before the `media` message that
+names it.
 
 ```json
 {"t":"media","title":"Song","artist":"Artist","app":"Spotify","playing":true,
@@ -126,7 +128,8 @@ temperature means unknown (shown as "—").
 ### apps (on connect and on change)
 
 At most 6 entries; extra entries are dropped. `slot` is what the board
-sends back in `app.launch`. `icon_id` identifies the icon binary frame.
+sends back in `app.launch`. `icon_id` identifies the icon binary frame;
+send icon frames before the `apps` message.
 
 ```json
 {"t":"apps","apps":[{"slot":0,"name":"Spotify","icon_id":17},{"slot":1,"name":"Discord","icon_id":18}]}

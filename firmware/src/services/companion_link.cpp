@@ -9,6 +9,7 @@
 
 #include <cstring>
 
+#include "assembler.h"
 #include "bus.h"
 #include "hal/display.h"
 #include "pairing.h"
@@ -73,16 +74,29 @@ void post(EvKind kind, uint32_t client, const uint8_t* data, size_t len) {
   if (xQueueSend(g_queue, &ev, 0) != pdTRUE) free(ev.data);
 }
 
+FrameAssembler g_asm(kMaxBinary);
+
+void post_owned(EvKind kind, uint32_t client, uint8_t* data, size_t len) {
+  Event ev{kind, client, data, len};
+  if (xQueueSend(g_queue, &ev, 0) != pdTRUE) free(data);
+}
+
 void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* c, AwsEventType type, void* arg, uint8_t* data, size_t len) {
   switch (type) {
     case WS_EVT_CONNECT: post(EvKind::Connect, c->id(), nullptr, 0); break;
-    case WS_EVT_DISCONNECT: post(EvKind::Disconnect, c->id(), nullptr, 0); break;
+    case WS_EVT_DISCONNECT:
+      g_asm.reset(c->id());
+      post(EvKind::Disconnect, c->id(), nullptr, 0);
+      break;
     case WS_EVT_DATA: {
+      // Large frames arrive in TCP-sized chunks; only single-frame messages
+      // are accepted (see docs/protocol.md).
       auto* info = static_cast<AwsFrameInfo*>(arg);
-      // Only whole single-frame messages; see docs/protocol.md.
-      if (!info->final || info->num != 0 || info->index != 0 || info->len != len) return;
-      if (info->opcode == WS_TEXT && len <= kMaxText) post(EvKind::Text, c->id(), data, len);
-      else if (info->opcode == WS_BINARY && len <= kMaxBinary) post(EvKind::Binary, c->id(), data, len);
+      Assembled msg;
+      if (!g_asm.feed(c->id(), info->final, info->num, info->index, info->len, data, len, msg)) break;
+      if (info->opcode == WS_TEXT && msg.len <= kMaxText) post_owned(EvKind::Text, msg.client, msg.data, msg.len);
+      else if (info->opcode == WS_BINARY) post_owned(EvKind::Binary, msg.client, msg.data, msg.len);
+      else free(msg.data);
       break;
     }
     default: break;

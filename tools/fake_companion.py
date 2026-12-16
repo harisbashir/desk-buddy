@@ -10,6 +10,8 @@ Commands:
   stats [--random]           stream PC stats once a second
   media --title T [--artist A] [--art img.png] [--paused]
   apps --demo                send three launcher slots with generated icons
+  demo                       six apps, a long track with generated art, random stats;
+                             answers media commands the way a real PC would
   listen                     authenticate and print what the board sends
 
 After any command the session stays open, sends stats once a second so the
@@ -57,7 +59,9 @@ def save_key(key: bytes) -> None:
 def rgb565(img) -> bytes:
     img = img.convert("RGB")
     out = bytearray()
-    for r, g, b in img.getdata():
+    raw = img.tobytes()
+    for i in range(0, len(raw), 3):
+        r, g, b = raw[i], raw[i + 1], raw[i + 2]
         out += struct.pack("<H", ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3))
     return bytes(out)
 
@@ -203,7 +207,7 @@ async def send_media(link, args):
 async def send_demo_apps(link):
     from PIL import Image, ImageDraw
 
-    apps = [("Spotify", (30, 215, 96)), ("Discord", (88, 101, 242)), ("Steam", (23, 26, 33))]
+    apps = DEMO_APPS
     entries = []
     for slot, (name, color) in enumerate(apps):
         icon_id = 100 + slot
@@ -212,6 +216,40 @@ async def send_demo_apps(link):
         await link.send_binary(frame(KIND_ICON, icon_id, rgb565(img)))
         entries.append({"slot": slot, "name": name, "icon_id": icon_id})
     await link.send({"t": "apps", "apps": entries})
+
+
+DEMO_APPS = [("Spotify", (30, 215, 96)), ("WhatsApp", (37, 211, 102)), ("Gmail", (234, 67, 53))]
+
+
+def demo_art():
+    from PIL import Image
+
+    img = Image.new("RGB", (96, 96))
+    px = img.load()
+    for y in range(96):
+        for x in range(96):
+            px[x, y] = (40 + x * 2, 30 + y, 160 - x)
+    return img
+
+
+async def run_demo(link):
+    from PIL import Image, ImageDraw
+
+    entries = []
+    for slot, (name, color) in enumerate(DEMO_APPS):
+        img = Image.new("RGB", (48, 48), (28, 28, 30))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((0, 0, 47, 47), radius=11, fill=color)
+        d.text((18, 14), name[0], fill=(255, 255, 255), font_size=20)
+        await link.send_binary(frame(KIND_ICON, 200 + slot, rgb565(img)))
+        entries.append({"slot": slot, "name": name, "icon_id": 200 + slot})
+    await link.send({"t": "apps", "apps": entries})
+    art_id = random.randint(1, 2**31)
+    await link.send_binary(frame(KIND_ART, art_id, rgb565(demo_art())))
+    state = {"title": "A Very Long Song Title That Will Not Fit On One Line At All",
+             "artist": "The Placeholder Orchestra", "app": "Spotify", "playing": True,
+             "position": 42, "duration": 215, "volume": 40, "art_id": art_id}
+    return state
 
 
 async def run(args):
@@ -230,15 +268,34 @@ async def run(args):
         await send_media(link, args)
     elif args.cmd == "apps":
         await send_demo_apps(link)
+    media = await run_demo(link) if args.cmd == "demo" else None
+    if media:
+        await link.send({"t": "media", **media})
 
     async def printer():
         while True:
             msg = await link.recv()
             print("<-", json.dumps(msg))
+            if media and msg.get("t") == "cmd":
+                c = msg.get("cmd")
+                if c == "media.playpause":
+                    media["playing"] = not media["playing"]
+                elif c in ("media.next", "media.prev"):
+                    media["position"] = 0
+                elif c == "media.volume":
+                    media["volume"] = msg.get("value", media["volume"])
+                await link.send({"t": "media", **media})
 
     async def ticker():
+        n = 0
         while True:
-            await link.send(random_stats() if getattr(args, "random", False) else STEADY_STATS)
+            rnd = getattr(args, "random", False) or args.cmd == "demo"
+            await link.send(random_stats() if rnd else STEADY_STATS)
+            n += 1
+            if media and media["playing"]:
+                media["position"] = min(media["position"] + 1, media["duration"])
+                if n % 5 == 0:
+                    await link.send({"t": "media", **media})
             await asyncio.sleep(1)
 
     await asyncio.gather(printer(), ticker())
@@ -262,6 +319,7 @@ def main():
     m.add_argument("--paused", action="store_true")
     ap = sub.add_parser("apps")
     ap.add_argument("--demo", action="store_true", required=True)
+    sub.add_parser("demo")
     sub.add_parser("listen")
     args = p.parse_args()
     try:
