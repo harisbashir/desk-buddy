@@ -1,0 +1,4 @@
+websockets>=12
+zeroconf>=0.130
+pyserial>=3.5
+pillow>=10

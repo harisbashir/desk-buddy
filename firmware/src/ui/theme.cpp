@@ -50,6 +50,8 @@ void apply(lv_display_t* disp) {
   lv_obj_t* scr = lv_display_get_screen_active(disp);
   lv_obj_set_style_bg_color(scr, bg(), 0);
   lv_obj_set_style_text_color(scr, label(), 0);
+  // Sheets live on the top layer, which inherits nothing from the screen.
+  lv_obj_set_style_text_color(lv_display_get_layer_top(disp), label(), 0);
 }
 
 lv_style_t* card_style() { return &g_card; }

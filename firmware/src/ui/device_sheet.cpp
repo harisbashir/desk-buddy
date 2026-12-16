@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "hal/touch_cal.h"
+#include "services/companion_link.h"
 #include "services/settings.h"
 #include "services/wifi_setup.h"
 #include "ui/theme.h"
@@ -52,6 +53,7 @@ void do_unpair(void*) {
   settings().paired = false;
   memset(settings().pair_key, 0, sizeof(settings().pair_key));
   settings_save();
+  companion_link_drop_session();
   refresh(nullptr);
 }
 

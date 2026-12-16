@@ -22,6 +22,12 @@ are ignored by the receiver (the board replies `bad_message`). Unknown
 fields are ignored. Strings longer than the field size are cut at a UTF-8
 boundary. Missing numbers take the default listed below.
 
+Each message must arrive as a single WebSocket frame: at most 4096 bytes
+for text and 18437 bytes (5-byte header + 18432) for binary. Larger or
+fragmented messages are dropped. Over serial a line is at most 4096 bytes,
+and the board ignores any line that does not start with `{` (its log
+output shares the port).
+
 ## Session
 
 ```
