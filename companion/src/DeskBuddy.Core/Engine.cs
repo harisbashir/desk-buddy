@@ -1,3 +1,4 @@
+using DeskBuddy.Core.Bambu;
 using System.Security.Cryptography;
 using DeskBuddy.Protocol;
 
@@ -17,17 +18,20 @@ public sealed class Engine
     readonly ILauncher _launcher;
     readonly Config _config;
     readonly TimeProvider _time;
+    readonly ITokenStore? _bambu;
     readonly SemaphoreSlim _mediaLock = new(1, 1);
     uint _artSentId;  // art id the board holds this session; 0 = none
     (MediaInfo Info, byte[]? Art)? _latest;  // what to send next; read under _mediaLock so the newest always wins
 
-    public Engine(BoardConnection conn, IStatsSource stats, IMediaSource media, ILauncher launcher, Config config, TimeProvider time)
+    public Engine(BoardConnection conn, IStatsSource stats, IMediaSource media, ILauncher launcher, Config config, TimeProvider time,
+        ITokenStore? bambuTokens = null)
     {
         _conn = conn;
         _stats = stats;
         _media = media;
         _launcher = launcher;
         _config = config;
+        _bambu = bambuTokens;
         _time = time;
     }
 
@@ -81,10 +85,20 @@ public sealed class Engine
         try
         {
             await SendAppsAsync().ConfigureAwait(false);
-            await _conn.SendAsync(new BoardConfig(_config.MoonrakerUrl, _config.MoonrakerKey, null,
+            await _conn.SendAsync(new BoardConfig(_config.MoonrakerUrl, _config.MoonrakerKey, BambuForBoard(),
                 _config.Brightness, _config.IdleDimS)).ConfigureAwait(false);
         }
         catch (Exception) { /* a dropped link resends on reconnect */ }
+    }
+
+    /// <summary>The board gets Bambu details only once signed in and a printer is picked.</summary>
+    BambuConfig? BambuForBoard()
+    {
+        if (string.IsNullOrEmpty(_config.BambuSerial)) return null;
+        BambuTokens? t = null;
+        try { t = _bambu?.Load(); }
+        catch (Exception) { }
+        return t is null ? null : new BambuConfig(t.Access, t.Uid, _config.BambuSerial, _config.BambuRegion);
     }
 
     async Task SendAppsAsync()

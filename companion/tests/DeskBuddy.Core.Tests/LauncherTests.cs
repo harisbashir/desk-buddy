@@ -1,3 +1,4 @@
+using DeskBuddy.Core.Bambu;
 using DeskBuddy.Core;
 using DeskBuddy.Protocol;
 
@@ -51,6 +52,33 @@ public class LauncherTests
         Assert.Equal(150, c.GetProperty("display").GetProperty("brightness").GetInt32());
         Assert.Equal(60, c.GetProperty("display").GetProperty("idle_dim_s").GetInt32());
         Assert.Equal("http://printer.lan:7125", c.GetProperty("moonraker").GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task Connect_SendsBambuConfig_WhenSignedInAndPrinterPicked()
+    {
+        var rig = await Rig.ConnectedAsync();
+        await using var __ = rig;
+        var store = new MemoryTokenStore { Tokens = new("acc", "ref", DateTimeOffset.UtcNow.AddDays(60), "42") };
+        var config = new Config { BambuSerial = "SER1", BambuRegion = "china" };
+        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), config, rig.Time, store).RunAsync(rig.Token);
+        await Wait.Until(() => rig.Current.SentTypes().Contains("config"), "config");
+        var b = rig.Current.LastSent("config").GetProperty("bambu");
+        Assert.Equal("acc", b.GetProperty("token").GetString());
+        Assert.Equal("42", b.GetProperty("uid").GetString());
+        Assert.Equal("SER1", b.GetProperty("serial").GetString());
+        Assert.Equal("cn", b.GetProperty("region").GetString());
+    }
+
+    [Fact]
+    public async Task Connect_NoBambuConfig_WithoutPrinter()
+    {
+        var rig = await Rig.ConnectedAsync();
+        await using var __ = rig;
+        var store = new MemoryTokenStore { Tokens = new("acc", "ref", DateTimeOffset.UtcNow.AddDays(60), "42") };
+        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), new Config(), rig.Time, store).RunAsync(rig.Token);
+        await Wait.Until(() => rig.Current.SentTypes().Contains("config"), "config");
+        Assert.False(rig.Current.LastSent("config").TryGetProperty("bambu", out _));
     }
 
     [Fact]
