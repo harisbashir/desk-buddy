@@ -176,3 +176,34 @@ public class DiscoveryTests
     public void SplitHostPort_DefaultsToCompanionPort(string input, string host, int port) =>
         Assert.Equal((host, port), Discovery.SplitHostPort(input));
 }
+
+public class ReconnectTests
+{
+    [Fact]
+    public async Task Reconnect_DropsSession_AndConnectsAgainWithoutBackoff()
+    {
+        var rig = await Rig.ConnectedAsync();
+        await using var _ = rig;
+        var first = rig.Current;
+
+        rig.Conn.Reconnect();
+
+        await Wait.Until(() => rig.Attempts == 2 && rig.Current.Connected, "second connect");
+        Assert.True(first.Disposed);
+    }
+
+    [Fact]
+    public async Task Unpair_ClearsKey_AndRequestsPairing()
+    {
+        var rig = await Rig.ConnectedAsync();
+        await using var _ = rig;
+
+        rig.Conn.Unpair();
+
+        Assert.Null(rig.Keys.Key);
+        await Wait.Until(() => rig.Attempts == 2 && rig.Current.Connected, "second connect");
+        rig.Current.Board(Rig.Hello(true));
+        await Wait.Until(() => rig.Current.SentTypes().Contains("pair_request"), "pair_request");
+        Assert.Equal(ConnectionStatus.NeedsPairing, rig.Conn.Status);
+    }
+}

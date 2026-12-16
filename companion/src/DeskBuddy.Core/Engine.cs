@@ -38,6 +38,9 @@ public sealed class Engine
     /// <summary>Something to tell the person, e.g. a launcher target that no longer exists.</summary>
     public event Action<string>? Notice;
 
+    /// <summary>Stops sending stats (tray "Pause Updates"). Commands from the board still work.</summary>
+    public bool Paused { get; set; }
+
     public async Task RunAsync(CancellationToken ct)
     {
         _conn.StatusChanged += OnStatus;
@@ -59,7 +62,7 @@ public sealed class Engine
         {
             try { await Task.Delay(StatsInterval, _time, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            if (_conn.Status != ConnectionStatus.Connected) continue;
+            if (_conn.Status != ConnectionStatus.Connected || Paused) continue;
             PcStats s;
             try { s = _stats.Read(); }
             catch (Exception) { continue; }  // a sensor hiccup skips one tick

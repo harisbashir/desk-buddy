@@ -21,6 +21,7 @@ public sealed class BoardConnection
     readonly object _gate = new();
 
     ITransport? _transport;
+    CancellationTokenSource? _session;
     string? _boardNonce;
     TaskCompletionSource<bool>? _pairing;
     string? _pairClientNonce;
@@ -56,11 +57,14 @@ public sealed class BoardConnection
         {
             SetStatus(ConnectionStatus.Connecting);
             var transport = _factory();
+            using var session = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lock (_gate) _session = session;
+            bool restart = false;
             try
             {
-                await transport.ConnectAsync(ct).ConfigureAwait(false);
+                await transport.ConnectAsync(session.Token).ConfigureAwait(false);
                 lock (_gate) { _transport = transport; _authed = false; _pairRequested = false; _boardNonce = null; }
-                await foreach (var m in transport.ReadAsync(ct).ConfigureAwait(false))
+                await foreach (var m in transport.ReadAsync(session.Token).ConfigureAwait(false))
                 {
                     if (m.Text is null) continue;
                     await HandleAsync(Codec.Decode(m.Text)).ConfigureAwait(false);
@@ -68,14 +72,16 @@ public sealed class BoardConnection
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (session.IsCancellationRequested) { restart = true; }
             catch (Exception) { /* dropped or refused: fall through to backoff */ }
             finally
             {
-                lock (_gate) { _transport = null; _authed = false; }
+                lock (_gate) { _transport = null; _authed = false; _session = null; }
                 _pairing?.TrySetResult(false);
                 await transport.DisposeAsync().ConfigureAwait(false);
             }
             if (ct.IsCancellationRequested) break;
+            if (restart) { attempt = 0; continue; }
             var wait = Backoff[Math.Min(attempt, Backoff.Length - 1)];
             attempt++;
             // The retry timer starts before Offline is announced, so whoever sees Offline sees the full wait.
@@ -84,6 +90,19 @@ public sealed class BoardConnection
             try { await delay.ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
+    }
+
+    /// <summary>Drops the current session and connects again at once (e.g. after the address changed).</summary>
+    public void Reconnect()
+    {
+        lock (_gate) _session?.Cancel();
+    }
+
+    /// <summary>Forgets this PC's key and reconnects, so the board offers pairing again.</summary>
+    public void Unpair()
+    {
+        _keys.Clear();
+        Reconnect();
     }
 
     /// <summary>Confirms the code the board shows. True when the board accepted it and the key is stored.</summary>

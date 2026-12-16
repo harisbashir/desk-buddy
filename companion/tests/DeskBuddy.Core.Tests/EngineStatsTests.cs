@@ -50,4 +50,19 @@ public class EngineStatsTests
         Assert.Equal(0, StatsSent(rig.Current));
         Assert.Equal(0, stats.Reads);
     }
+
+    [Fact]
+    public async Task NoStats_WhenPaused_ResumesAfter()
+    {
+        var rig = await Rig.ConnectedAsync();
+        await using var _ = rig;
+        var engine = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), new Config(), rig.Time) { Paused = true };
+        var run = engine.RunAsync(rig.Token);
+        for (int i = 0; i < 3; i++) { rig.Time.Advance(TimeSpan.FromSeconds(1)); await Task.Delay(20); }
+        Assert.Equal(0, StatsSent(rig.Current));
+
+        engine.Paused = false;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.Until(() => StatsSent(rig.Current) >= 1, "stats after resume");
+    }
 }
