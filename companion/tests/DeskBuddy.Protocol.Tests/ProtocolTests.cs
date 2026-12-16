@@ -158,4 +158,50 @@ public class ProtocolTests
         var px = Rgb565.FromRgba(new byte[] { 255, 0, 0, 255 }, 1, 1);
         Assert.Equal(new byte[] { 0x00, 0xF8 }, px);
     }
+
+    [Fact]
+    public void Encode_Env_WithWeather()
+    {
+        var root = Parse(Codec.Encode(new EnvMessage(1797436800, -18000, false,
+            new Weather(7.4f, 9f, -2.5f, "rain", false, "Springfield"))));
+        Assert.Equal("env", root.GetProperty("t").GetString());
+        Assert.Equal(1797436800L, root.GetProperty("now").GetInt64());
+        Assert.Equal(-18000, root.GetProperty("utc_offset_s").GetInt32());
+        Assert.False(root.GetProperty("h24").GetBoolean());
+        var wx = root.GetProperty("wx");
+        Assert.Equal(7.4, wx.GetProperty("temp").GetDouble(), 3);
+        Assert.Equal(-2.5, wx.GetProperty("lo").GetDouble(), 3);
+        Assert.Equal("rain", wx.GetProperty("kind").GetString());
+        Assert.False(wx.GetProperty("day").GetBoolean());
+        Assert.Equal("Springfield", wx.GetProperty("place").GetString());
+    }
+
+    [Fact]
+    public void Encode_Env_OmitsWeatherWhenNone()
+    {
+        var root = Parse(Codec.Encode(new EnvMessage(100, 3600, true, null)));
+        Assert.False(root.TryGetProperty("wx", out _));
+        Assert.True(root.GetProperty("h24").GetBoolean());
+    }
+
+    [Fact]
+    public void Encode_PcCtl_Full()
+    {
+        var root = Parse(Codec.Encode(new PcCtlMessage(true, false, "Headphones", "0A:1B:2C:3D:4E:5F", ["lock", "mic", "mute"])));
+        Assert.Equal("pcctl", root.GetProperty("t").GetString());
+        Assert.True(root.GetProperty("mic").GetBoolean());
+        Assert.False(root.GetProperty("muted").GetBoolean());
+        Assert.Equal("Headphones", root.GetProperty("out").GetString());
+        Assert.Equal("0A:1B:2C:3D:4E:5F", root.GetProperty("mac").GetString());
+        Assert.Equal(["lock", "mic", "mute"], root.GetProperty("home").EnumerateArray().Select(e => e.GetString()!).ToArray());
+    }
+
+    [Fact]
+    public void Encode_PcCtl_NoMicIsNull_NoMacOmitted()
+    {
+        var root = Parse(Codec.Encode(new PcCtlMessage(null, true, "", null, [])));
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("mic").ValueKind);
+        Assert.False(root.TryGetProperty("mac", out _));
+        Assert.False(root.TryGetProperty("home", out _));
+    }
 }

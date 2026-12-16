@@ -59,6 +59,37 @@ public static class Codec
                 case BambuStatus b:
                     WriteBambu(w, b);
                     break;
+                case EnvMessage e:
+                    w.WriteString("t", "env");
+                    w.WriteNumber("now", e.Now);
+                    w.WriteNumber("utc_offset_s", e.UtcOffsetS);
+                    w.WriteBoolean("h24", e.H24);
+                    if (e.Wx is { } wx)
+                    {
+                        w.WriteStartObject("wx");
+                        w.WriteNumber("temp", MathF.Round(wx.Temp, 1));
+                        w.WriteNumber("hi", MathF.Round(wx.Hi, 1));
+                        w.WriteNumber("lo", MathF.Round(wx.Lo, 1));
+                        w.WriteString("kind", wx.Kind);
+                        w.WriteBoolean("day", wx.Day);
+                        w.WriteString("place", wx.Place);
+                        w.WriteEndObject();
+                    }
+                    break;
+                case PcCtlMessage p:
+                    w.WriteString("t", "pcctl");
+                    if (p.MicMuted is { } mic) w.WriteBoolean("mic", mic);
+                    else w.WriteNull("mic");
+                    w.WriteBoolean("muted", p.Muted);
+                    w.WriteString("out", p.Out);
+                    if (!string.IsNullOrEmpty(p.Mac)) w.WriteString("mac", p.Mac);
+                    if (p.Home.Count > 0)
+                    {
+                        w.WriteStartArray("home");
+                        foreach (var a in p.Home.Take(3)) w.WriteStringValue(a);
+                        w.WriteEndArray();
+                    }
+                    break;
                 case ClientHello h:
                     w.WriteString("t", "hello");
                     w.WriteNumber("v", ProtocolInfo.Version);

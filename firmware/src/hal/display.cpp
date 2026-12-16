@@ -14,6 +14,9 @@ PanelOptions g_opts{false, false};
 constexpr int kBufLines = 16;
 constexpr size_t kExtraPool = 24 * 1024;
 lv_color_t* g_buf1 = nullptr;
+#ifdef DB_DEBUG_TOOLS
+bool g_snapping = false;
+#endif
 
 void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
   const int32_t w = lv_area_get_width(area);
@@ -22,6 +25,14 @@ void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
   g_tft.setAddrWindow(area->x1, area->y1, w, h);
   g_tft.writePixels(reinterpret_cast<lgfx::rgb565_t*>(px), w * h);
   g_tft.endWrite();
+#ifdef DB_DEBUG_TOOLS
+  if (g_snapping) {
+    Serial.printf("SNAP %d %d %d %d\n", static_cast<int>(area->x1), static_cast<int>(area->y1),
+                  static_cast<int>(w), static_cast<int>(h));
+    Serial.write(px, static_cast<size_t>(w * h * 2));
+    Serial.flush();
+  }
+#endif
   lv_display_flush_ready(disp);
 }
 
@@ -109,3 +120,16 @@ void display_set_panel_options(const PanelOptions& opts, bool save) {
 }
 
 void display_set_backlight(uint8_t level) { g_tft.setBrightness(level); }
+
+#ifdef DB_DEBUG_TOOLS
+void display_snap(const char* name) {
+  lv_refr_now(nullptr);  // flush anything pending so the snap holds one frame
+  Serial.printf("SNAPBEGIN %s\n", name);
+  g_snapping = true;
+  lv_obj_invalidate(lv_screen_active());
+  lv_obj_invalidate(lv_layer_top());
+  lv_refr_now(nullptr);
+  g_snapping = false;
+  Serial.println("SNAPEND");
+}
+#endif

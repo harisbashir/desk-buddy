@@ -19,6 +19,7 @@
 namespace {
 
 constexpr int kArt = 96;
+constexpr int kMid = theme::kContentWidth / 2;
 constexpr uint32_t kVolumeDebounceMs = 150;
 constexpr uint32_t kVolumeHoldMs = 1500;  // ignore echoed volume this long after a local change
 
@@ -225,7 +226,7 @@ void create(void* parent) {
   lv_obj_set_pos(g_art_img, 0, 0);
   lv_obj_add_flag(g_art_img, LV_OBJ_FLAG_HIDDEN);
 
-  const int tx = 120, tw = 272 - tx - 12;
+  const int tx = 120, tw = theme::kContentWidth - tx - 12;
   g_title = label(g_root, &db_font_headline, theme::label());
   lv_obj_set_width(g_title, tw);
   lv_label_set_long_mode(g_title, LV_LABEL_LONG_DOT);
@@ -241,7 +242,7 @@ void create(void* parent) {
   lv_obj_set_pos(g_app, tx, 88);
 
   g_bar = lv_bar_create(g_root);
-  lv_obj_set_size(g_bar, 248, 4);
+  lv_obj_set_size(g_bar, theme::kContentWidth - 24, 4);
   lv_obj_set_pos(g_bar, 12, 120);
   lv_bar_set_range(g_bar, 0, 1000);
   lv_obj_set_style_bg_color(g_bar, theme::control(), LV_PART_MAIN);
@@ -252,23 +253,23 @@ void create(void* parent) {
   g_dur = label(g_root, &db_font_caption, theme::secondary());
   lv_obj_set_width(g_dur, 80);
   lv_obj_set_style_text_align(g_dur, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_pos(g_dur, 260 - 80, 128);
+  lv_obj_set_pos(g_dur, theme::kContentWidth - 12 - 80, 128);
 
   lv_obj_t* prev = icon_button(48, ICON_PREV, on_prev, false, nullptr);
-  lv_obj_set_pos(prev, 136 - 28 - 24 - 48, 148);
+  lv_obj_set_pos(prev, kMid - 28 - 24 - 48, 148);
   lv_obj_t* play = icon_button(56, ICON_PLAY, on_play, true, &g_play_icon);
-  lv_obj_set_pos(play, 136 - 28, 144);
+  lv_obj_set_pos(play, kMid - 28, 144);
   lv_obj_t* next = icon_button(48, ICON_NEXT, on_next, false, nullptr);
-  lv_obj_set_pos(next, 136 + 28 + 24, 148);
+  lv_obj_set_pos(next, kMid + 28 + 24, 148);
 
   lv_obj_t* lo = label(g_root, &db_icons_20, theme::secondary());
   lv_label_set_text(lo, ICON_VOLUME_LOW);
   lv_obj_set_pos(lo, 12, 210);
   lv_obj_t* hi = label(g_root, &db_icons_20, theme::secondary());
   lv_label_set_text(hi, ICON_VOLUME);
-  lv_obj_set_pos(hi, 240, 210);
+  lv_obj_set_pos(hi, theme::kContentWidth - 12 - 20, 210);
   g_volume = lv_slider_create(g_root);
-  lv_obj_set_size(g_volume, 180, 6);
+  lv_obj_set_size(g_volume, theme::kContentWidth - 2 * 46, 6);
   lv_obj_set_pos(g_volume, 46, 217);
   lv_slider_set_range(g_volume, 0, 100);
   lv_obj_set_ext_click_area(g_volume, 16);

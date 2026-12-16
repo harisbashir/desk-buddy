@@ -1,4 +1,5 @@
 using DeskBuddy.Core.Bambu;
+using System.Globalization;
 using System.Security.Cryptography;
 using DeskBuddy.Protocol;
 
@@ -11,6 +12,7 @@ namespace DeskBuddy.Core;
 public sealed class Engine
 {
     static readonly TimeSpan StatsInterval = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan EnvInterval = TimeSpan.FromMinutes(10);
 
     readonly BoardConnection _conn;
     readonly IStatsSource _stats;
@@ -19,13 +21,17 @@ public sealed class Engine
     readonly Config _config;
     readonly TimeProvider _time;
     readonly IBambuSource? _bambu;
+    readonly IPcControl? _pc;
+    readonly IWeatherSource? _weather;
     readonly SemaphoreSlim _mediaLock = new(1, 1);
     uint _artSentId;  // art id the board holds this session; 0 = none
     (MediaInfo Info, byte[]? Art)? _latest;  // what to send next; read under _mediaLock so the newest always wins
 
     public Engine(BoardConnection conn, IStatsSource stats, IMediaSource media, ILauncher launcher, Config config, TimeProvider time,
-        IBambuSource? bambu = null)
+        IBambuSource? bambu = null, IPcControl? pc = null, IWeatherSource? weather = null)
     {
+        _pc = pc;
+        _weather = weather;
         _conn = conn;
         _stats = stats;
         _media = media;
@@ -38,6 +44,9 @@ public sealed class Engine
     /// <summary>Something to tell the person, e.g. a launcher target that no longer exists.</summary>
     public event Action<string>? Notice;
 
+    /// <summary>Whether the board shows a 24-hour clock; follows the Windows time format.</summary>
+    public Func<bool> Clock24h { get; init; } = () => CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H');
+
     /// <summary>Stops sending stats (tray "Pause Updates"). Commands from the board still work.</summary>
     public bool Paused { get; set; }
 
@@ -47,13 +56,17 @@ public sealed class Engine
         _conn.CommandReceived += OnCommand;
         _media.Changed += OnMedia;
         if (_bambu is not null) _bambu.Changed += OnBambu;
-        try { await StatsLoopAsync(ct).ConfigureAwait(false); }
+        if (_pc is not null) _pc.Changed += OnPcChanged;
+        if (_weather is not null) _weather.Changed += OnWeather;
+        try { await Task.WhenAll(StatsLoopAsync(ct), EnvLoopAsync(ct)).ConfigureAwait(false); }
         finally
         {
             _conn.StatusChanged -= OnStatus;
             _conn.CommandReceived -= OnCommand;
             _media.Changed -= OnMedia;
             if (_bambu is not null) _bambu.Changed -= OnBambu;
+            if (_pc is not null) _pc.Changed -= OnPcChanged;
+            if (_weather is not null) _weather.Changed -= OnWeather;
         }
     }
 
@@ -70,6 +83,44 @@ public sealed class Engine
             catch (Exception) { continue; }  // a sensor hiccup skips one tick
             await _conn.SendAsync(s).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Keeps the board's clock honest (it has no RTC battery and may lack internet).</summary>
+    async Task EnvLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(EnvInterval, _time, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            if (_conn.Status == ConnectionStatus.Connected) await SendQuietlyAsync(Env()).ConfigureAwait(false);
+        }
+    }
+
+    EnvMessage Env()
+    {
+        var now = _time.GetUtcNow();
+        bool h24;
+        try { h24 = Clock24h(); }
+        catch (Exception) { h24 = true; }
+        return new EnvMessage(now.ToUnixTimeSeconds(), (int)_time.LocalTimeZone.GetUtcOffset(now).TotalSeconds, h24,
+            _weather?.Current);
+    }
+
+    PcCtlMessage? PcCtl()
+    {
+        if (_pc is null) return null;
+        var s = _pc.Current;
+        return new PcCtlMessage(s.MicMuted, s.Muted, s.Output, s.Mac, _config.HomeActions);
+    }
+
+    void OnWeather()
+    {
+        if (_conn.Status == ConnectionStatus.Connected) _ = SendQuietlyAsync(Env());
+    }
+
+    void OnPcChanged()
+    {
+        if (_conn.Status == ConnectionStatus.Connected && PcCtl() is { } m) _ = SendQuietlyAsync(m);
     }
 
     void OnStatus(ConnectionStatus s)
@@ -104,6 +155,8 @@ public sealed class Engine
             await SendAppsAsync().ConfigureAwait(false);
             await _conn.SendAsync(new BoardConfig(_config.MoonrakerUrl, _config.MoonrakerKey,
                 _config.Brightness, _config.IdleDimS)).ConfigureAwait(false);
+            await _conn.SendAsync(Env()).ConfigureAwait(false);
+            if (PcCtl() is { } pc) await _conn.SendAsync(pc).ConfigureAwait(false);
         }
         catch (Exception) { /* a dropped link resends on reconnect */ }
     }
@@ -181,6 +234,12 @@ public sealed class Engine
                 case "media.prev": await _media.PreviousAsync().ConfigureAwait(false); break;
                 case "media.volume": await _media.SetVolumeAsync((byte)Math.Clamp(c.Value ?? 0, 0, 100)).ConfigureAwait(false); break;
                 case "app.launch": Launch(c.Slot); break;
+                case "pc.mic_toggle": _pc?.MicToggle(); break;
+                case "pc.mute_toggle": _pc?.MuteToggle(); break;
+                case "pc.output_next": _pc?.OutputNext(); break;
+                case "pc.lock": _pc?.Lock(); break;
+                case "pc.sleep": _pc?.Sleep(); break;
+                case "pc.screenshot": _pc?.Screenshot(); break;
             }
         }
         catch (Exception) { /* the media app went away: nothing to control */ }

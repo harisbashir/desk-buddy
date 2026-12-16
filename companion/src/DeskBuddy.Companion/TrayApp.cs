@@ -22,6 +22,8 @@ sealed class TrayApp : ApplicationContext
     readonly BoardConnection _conn;
     readonly BambuClient _bambuClient;
     Engine? _engine;
+    WindowsPcControl? _pc;
+    readonly WeatherService _weather;
     IStatsSource? _stats;
     SmtcMediaSource? _media;
     BoardEndpoint? _endpoint;
@@ -49,6 +51,7 @@ sealed class TrayApp : ApplicationContext
         Bambu = NewBambu(Config.BambuRegion);
         _bambuClient = new BambuClient(() => new MqttNetBambu(), BambuLoginNow, TimeProvider.System);
         Updater = new Updater(Http);
+        _weather = new WeatherService(Http, Config, TimeProvider.System);
 
         _statusItem = new ToolStripMenuItem("Starting…") { Enabled = false };
         _pauseItem = new ToolStripMenuItem("Pause Updates", null, (_, _) => TogglePause()) { CheckOnClick = false };
@@ -94,11 +97,15 @@ sealed class TrayApp : ApplicationContext
         try { media = _media = await SmtcMediaSource.CreateAsync(); }
         catch (Exception) { media = new NoMedia(); }
 
-        _engine = new Engine(_conn, _stats, media, new ProcessLauncher(), Config, TimeProvider.System, _bambuClient);
+        try { _pc = await Task.Run(() => new WindowsPcControl()); }
+        catch (Exception) { _pc = null; }  // the board's PC actions show as unavailable
+
+        _engine = new Engine(_conn, _stats, media, new ProcessLauncher(), Config, TimeProvider.System, _bambuClient, _pc, _weather);
         _engine.Notice += m => Post(() => Notify(m));
         _ = Task.Run(() => _conn.RunAsync(_cts.Token));
         _ = Task.Run(() => _engine.RunAsync(_cts.Token));
         _ = Task.Run(() => _bambuClient.RunAsync(_cts.Token));
+        _ = Task.Run(() => _weather.RunAsync(_cts.Token));
 
         _bambuTimer.Start();
         await CheckBambuAsync();
@@ -267,6 +274,9 @@ sealed class TrayApp : ApplicationContext
         else if (_engine is not null) await _engine.SettingsChangedAsync();
     }
 
+    /// <summary>Call after the weather city or units change.</summary>
+    public void WeatherSettingsChanged() => _weather.Reconfigure();
+
     /// <summary>Call after signing in to Bambu Lab.</summary>
     public void BambuSignedIn() => _bambuClient.Reconfigure();
 
@@ -331,6 +341,7 @@ sealed class TrayApp : ApplicationContext
         _icon?.Dispose();
         try { _stats?.Dispose(); } catch (Exception) { }
         try { _media?.Dispose(); } catch (Exception) { }
+        try { _pc?.Dispose(); } catch (Exception) { }
         ExitThread();
     }
 

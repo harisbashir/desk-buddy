@@ -9,7 +9,8 @@
 
 namespace {
 constexpr int kMaxPushed = 4;
-constexpr int kPillArea = 52;
+constexpr int kPillArea = 40;
+constexpr int kMaxItemH = 56;
 
 lv_obj_t* g_rail = nullptr;
 lv_obj_t* g_items = nullptr;
@@ -47,11 +48,8 @@ void encode_utf8(uint32_t cp, char out[5]) {
 void style_item(int i, bool selected) {
   lv_obj_t* btn = g_buttons[i];
   lv_obj_t* icon = lv_obj_get_child(btn, 0);
-  lv_obj_t* label = lv_obj_get_child(btn, 1);
-  const lv_color_t c = selected ? theme::accent() : theme::secondary();
   lv_obj_set_style_bg_opa(icon, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
   lv_obj_set_style_text_color(icon, selected ? theme::label() : theme::secondary(), 0);
-  lv_obj_set_style_text_color(label, c, 0);
 }
 
 void clear_stack() {
@@ -128,9 +126,6 @@ lv_obj_t* make_item(lv_obj_t* parent, const PageInfo& page, int index, int heigh
   lv_obj_set_size(btn, theme::kRailWidth, height);
   lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(btn, 2, 0);
   lv_obj_add_event_cb(btn, on_item_clicked, LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(index)));
   lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_PRESSING, nullptr);
@@ -144,18 +139,22 @@ lv_obj_t* make_item(lv_obj_t* parent, const PageInfo& page, int index, int heigh
   lv_obj_set_style_text_font(icon, &db_icons_20, 0);
   lv_obj_set_style_bg_color(icon, theme::accent(), 0);
   lv_obj_set_style_radius(icon, 8, 0);
-  lv_obj_set_style_pad_hor(icon, 8, 0);
-  lv_obj_set_style_pad_ver(icon, 3, 0);
-
-  lv_obj_t* label = lv_label_create(btn);
-  lv_label_set_text(label, page.title);
-  lv_obj_set_style_text_font(label, &db_font_caption, 0);
+  lv_obj_set_style_pad_hor(icon, 7, 0);
+  lv_obj_set_style_pad_ver(icon, 4, 0);
+  lv_obj_center(icon);
   return btn;
 }
 
+// Icon-only items share the height the pill leaves, so every page fits without scrolling.
 void layout_items() {
   const bool pill = !lv_obj_has_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_height(g_items, DB_SCREEN_H - (pill ? kPillArea : 0));
+  const int avail = DB_SCREEN_H - (pill ? kPillArea : 0);
+  const int n = static_cast<int>(registry_count());
+  lv_obj_set_height(g_items, avail);
+  if (n == 0) return;
+  int h = avail / n;
+  if (h > kMaxItemH) h = kMaxItemH;
+  for (int i = 0; i < n && i < static_cast<int>(kRegistryMaxPages); ++i) lv_obj_set_height(g_buttons[i], h);
 }
 }  // namespace
 
@@ -172,7 +171,7 @@ void shell_create() {
   lv_obj_remove_flag(g_rail, LV_OBJ_FLAG_SCROLLABLE);
 
   const size_t n = registry_count();
-  const int item_h = n <= 4 ? 60 : 48;
+  const int item_h = 40;  // layout_items() sets the real height
   g_items = lv_obj_create(g_rail);
   lv_obj_remove_style_all(g_items);
   lv_obj_set_size(g_items, theme::kRailWidth, DB_SCREEN_H);
@@ -192,10 +191,11 @@ void shell_create() {
   lv_obj_add_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(g_pill, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(g_pill, on_pill_clicked, LV_EVENT_CLICKED, nullptr);
-  g_pill_ring = ring_gauge_create(g_pill, 42);
+  g_pill_ring = ring_gauge_create(g_pill, 36);
   lv_obj_center(g_pill_ring);
   g_pill_label = lv_label_create(g_pill);
   lv_obj_set_style_text_font(g_pill_label, &db_font_caption, 0);
+  lv_obj_set_style_text_letter_space(g_pill_label, -1, 0);  // "100%" inside a 36 px ring
   lv_obj_set_style_text_color(g_pill_label, theme::label(), 0);
   lv_obj_center(g_pill_label);
 
@@ -206,6 +206,7 @@ void shell_create() {
   lv_obj_remove_flag(g_content, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(g_content, on_gesture, LV_EVENT_GESTURE, nullptr);
 
+  layout_items();
   g_current = -1;
   g_stack_size = 0;
   if (n > 0) show_index(0);

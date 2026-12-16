@@ -1,6 +1,7 @@
 using DeskBuddy.Core;
 using DeskBuddy.Protocol;
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using Windows.Graphics.Imaging;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
@@ -20,6 +21,7 @@ public sealed class SmtcMediaSource : IMediaSource, IDisposable
     GlobalSystemMediaTransportControlsSessionManager? _manager;
     GlobalSystemMediaTransportControlsSession? _session;
     MMDevice? _speaker;
+    DeviceWatcher? _watcher;
     string? _artKey;  // title|artist|app the cached art belongs to
 
     public event Action<MediaInfo, byte[]?>? Changed;
@@ -33,18 +35,47 @@ public sealed class SmtcMediaSource : IMediaSource, IDisposable
         src._manager.SessionsChanged += (_, _) => src.Reselect();
         src._manager.CurrentSessionChanged += (_, _) => src.Reselect();
         src.AttachSpeaker();
+        src._watcher = new DeviceWatcher(src);
+        try { src._devices.RegisterEndpointNotificationCallback(src._watcher); }
+        catch (Exception) { src._watcher = null; }
         src.Reselect();
         return src;
     }
 
+    /// <summary>Follows the default playback device, so volume tracks it after an output switch.</summary>
     void AttachSpeaker()
     {
-        try
+        lock (_devices)
         {
-            _speaker = _devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            _speaker.AudioEndpointVolume.OnVolumeNotification += n => { _ = RefreshAsync(); };
+            if (_speaker is not null)
+            {
+                try { _speaker.AudioEndpointVolume.OnVolumeNotification -= OnVolume; } catch (Exception) { }
+                _speaker.Dispose();
+                _speaker = null;
+            }
+            try
+            {
+                _speaker = _devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                _speaker.AudioEndpointVolume.OnVolumeNotification += OnVolume;
+            }
+            catch (Exception) { _speaker = null; }  // no playback device
         }
-        catch (Exception) { _speaker = null; }  // no playback device
+    }
+
+    void OnVolume(AudioVolumeNotificationData n) => _ = RefreshAsync();
+
+    /// <summary>Windows calls this on its own thread and forbids audio calls from inside it, so the work is posted.</summary>
+    sealed class DeviceWatcher(SmtcMediaSource owner) : IMMNotificationClient
+    {
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
+        {
+            if (flow == DataFlow.Render && role == Role.Multimedia)
+                _ = Task.Run(() => { owner.AttachSpeaker(); _ = owner.RefreshAsync(); });
+        }
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
+        public void OnDeviceAdded(string pwstrDeviceId) { }
+        public void OnDeviceRemoved(string deviceId) { }
+        public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
     }
 
     void Reselect()
@@ -121,8 +152,11 @@ public sealed class SmtcMediaSource : IMediaSource, IDisposable
 
     byte Volume()
     {
-        try { return (byte)Math.Round((_speaker?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0) * 100); }
-        catch (Exception) { return 0; }
+        lock (_devices)
+        {
+            try { return (byte)Math.Round((_speaker?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0) * 100); }
+            catch (Exception) { return 0; }
+        }
     }
 
     /// <summary>Album art scaled so its short side is 96 px, centre-cropped to 96×96, as RGBA.</summary>
@@ -166,7 +200,8 @@ public sealed class SmtcMediaSource : IMediaSource, IDisposable
 
     public Task SetVolumeAsync(byte percent)
     {
-        if (_speaker is not null) _speaker.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(percent, (byte)0, (byte)100) / 100f;
+        lock (_devices)
+            if (_speaker is not null) _speaker.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(percent, (byte)0, (byte)100) / 100f;
         return Task.CompletedTask;
     }
 
@@ -175,6 +210,8 @@ public sealed class SmtcMediaSource : IMediaSource, IDisposable
 
     public void Dispose()
     {
+        if (_watcher is not null)
+            try { _devices.UnregisterEndpointNotificationCallback(_watcher); } catch (Exception) { }
         _speaker?.Dispose();
         _devices.Dispose();
     }

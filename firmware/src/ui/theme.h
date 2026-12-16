@@ -17,8 +17,8 @@ extern const lv_font_t db_icons_28;
 
 namespace theme {
 
-constexpr int kRailWidth = 48;
-constexpr int kContentWidth = 272;
+constexpr int kRailWidth = 40;
+constexpr int kContentWidth = 280;
 constexpr int kTouchMin = 40;
 constexpr int kGap = 8;
 constexpr int kRadius = 12;

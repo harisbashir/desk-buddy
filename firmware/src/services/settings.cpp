@@ -21,6 +21,7 @@ void settings_load() {
   memset(&g_settings, 0, sizeof(g_settings));
   g_settings.brightness = 200;
   g_settings.idle_dim_s = 300;
+  g_settings.h24 = true;
   Preferences p;
   if (!p.begin(kNs, false)) return;  // read-write so the namespace exists
   get_str(p, "mr_url", g_settings.moonraker_url, sizeof(g_settings.moonraker_url));
@@ -31,6 +32,12 @@ void settings_load() {
   g_settings.paired = p.getBool("paired", false);
   g_settings.brightness = p.getUChar("bright", g_settings.brightness);
   g_settings.idle_dim_s = p.getUShort("idle_dim", g_settings.idle_dim_s);
+  g_settings.utc_offset_s = p.getInt("utc_off", 0);
+  g_settings.h24 = p.getBool("h24", true);
+  if (p.isKey("wol_mac") && p.getBytesLength("wol_mac") == sizeof(g_settings.wol_mac)) {
+    p.getBytes("wol_mac", g_settings.wol_mac, sizeof(g_settings.wol_mac));
+    g_settings.has_wol_mac = true;
+  }
   // 0.1.0 kept a Bambu cloud token here; the PC app holds it now.
   for (const char* k : {"bb_token", "bb_uid", "bb_serial", "bb_region"}) {
     if (p.isKey(k)) p.remove(k);
@@ -47,5 +54,8 @@ void settings_save() {
   p.putBool("paired", g_settings.paired);
   p.putUChar("bright", g_settings.brightness);
   p.putUShort("idle_dim", g_settings.idle_dim_s);
+  p.putInt("utc_off", g_settings.utc_offset_s);
+  p.putBool("h24", g_settings.h24);
+  if (g_settings.has_wol_mac) p.putBytes("wol_mac", g_settings.wol_mac, sizeof(g_settings.wol_mac));
   p.end();
 }

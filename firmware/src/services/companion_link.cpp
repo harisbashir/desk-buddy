@@ -17,6 +17,9 @@
 #include "serial_bin.h"
 #include "hal/backlight.h"
 #include "services/bambu.h"
+#include "services/env.h"
+#include "services/pc_ctl.h"
+#include "debug/debug_tools.h"
 #include "services/moonraker.h"
 #include "services/ota.h"
 #include "services/settings.h"
@@ -274,6 +277,8 @@ void handle_text(const char* json, size_t len) {
     case MsgType::Apps: bus_publish(Topic::Apps, &g_msg.apps); break;
     case MsgType::Config: apply_config(g_msg.config); break;
     case MsgType::Bambu: bambu_set(g_msg.bambu); break;
+    case MsgType::Env: env_set(g_msg.env); break;
+    case MsgType::PcCtl: pc_ctl_set(g_msg.pcctl); break;
     case MsgType::OtaBegin:
       if (!ota_begin_session(g_msg.ota_begin.size, g_msg.ota_begin.sha256)) {
         send_error("bad_message");
@@ -363,6 +368,10 @@ void handle_event(const Event& ev) {
 }
 
 void handle_usb_line(const char* line, size_t len) {
+  if (len > 0 && line[0] == '#') {  // debug builds only (#page, #snap, ...)
+    debug_command(line);
+    return;
+  }
   if (len == 0 || line[0] != '{') return;  // log noise or a blank line
   if (g_session.transport == Transport::Ws) {
     if (g_session.authed) {

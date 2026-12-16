@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -32,6 +33,20 @@ public sealed class Config
     public byte Brightness { get; set; } = 200;
     /// <summary>Seconds without touch before the board dims; 0 = never.</summary>
     public ushort IdleDimS { get; set; } = 300;
+    /// <summary>City for the board's weather, e.g. "Springfield" or "London, CA"; empty = no weather.</summary>
+    public string City { get; set; } = "";
+    public bool Fahrenheit { get; set; } = !RegionInfo.CurrentRegion.IsMetric;
+    /// <summary>The three quick actions on the board's Home page, from <see cref="PcActions"/>.</summary>
+    public List<string> HomeActions { get; set; } = DefaultHomeActions();
+
+    /// <summary>Actions the board can show on Home, with their names in Settings.</summary>
+    public static readonly IReadOnlyList<(string Id, string Label)> PcActions =
+    [
+        ("mic", "Mic mute"), ("mute", "Speaker mute"), ("output", "Switch output"),
+        ("lock", "Lock PC"), ("sleep", "Sleep PC"), ("screenshot", "Screenshot"),
+    ];
+
+    static List<string> DefaultHomeActions() => ["mic", "output", "lock"];
 
     static List<AppEntry> DefaultApps() =>
     [
@@ -52,6 +67,10 @@ public sealed class Config
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { }
         c ??= new Config();
+        var home = c.HomeActions ?? [];
+        if (home.Count != 3 || home.Distinct().Count() != 3 || home.Any(h => !PcActions.Any(a => a.Id == h)))
+            c.HomeActions = DefaultHomeActions();
+        c.City ??= "";
         c.Apps = (c.Apps ?? []).Where(a => a is not null && !string.IsNullOrWhiteSpace(a.Target)).Take(MaxApps).ToList();
         return c;
     }
