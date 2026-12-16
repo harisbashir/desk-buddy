@@ -22,9 +22,13 @@ lv_obj_t* g_title = nullptr;
 lv_obj_t* g_bar = nullptr;
 lv_obj_t* g_note = nullptr;
 int g_shown_pct = -1;
+lv_timer_t* g_hide_timer = nullptr;  // pending "Update Failed" dismissal
 
-void hide_overlay(lv_timer_t* t) {
-  if (t) lv_timer_delete(t);
+void hide_overlay(lv_timer_t*) {
+  // A retry within 5 s of a failure must not have its overlay removed by the
+  // old failure's timer, so there is one timer and it is cancelled here.
+  if (g_hide_timer) lv_timer_delete(g_hide_timer);
+  g_hide_timer = nullptr;
   if (g_overlay) lv_obj_delete(g_overlay);
   g_overlay = g_title = g_bar = g_note = nullptr;
 }
@@ -78,7 +82,8 @@ void fail(const char* why) {
   lv_label_set_text(g_title, "Update Failed");
   lv_obj_add_flag(g_bar, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text_fmt(g_note, "Still on version %s. Try the update again from Desk Buddy on your PC.", DB_VERSION);
-  lv_timer_create(hide_overlay, 5000, nullptr);
+  if (g_hide_timer) lv_timer_delete(g_hide_timer);
+  g_hide_timer = lv_timer_create(hide_overlay, 5000, nullptr);
 }
 }  // namespace
 
@@ -153,6 +158,7 @@ bool ota_finish() {
     return false;
   }
   g_track.reset();
+  show_overlay();
   lv_label_set_text(g_title, "Restarting…");
   lv_obj_add_flag(g_bar, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(g_note, "");

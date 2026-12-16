@@ -89,8 +89,10 @@ Reply: `{"t":"auth_ok"}` or `{"t":"error","code":"unauthorized"}`. On
 5. Board derives the same key, checks `mac`, stores the key and replies
    `{"t":"paired"}`. The session is now authenticated.
 
-A wrong code gets `unauthorized`; after 3 wrong codes the board discards
-the code and a new `pair_request` is needed. Pairing again replaces the
+A wrong code gets `unauthorized`; after 3 wrong codes (counted across new
+codes and reconnects) the board discards the code and refuses
+`pair_request` with `try_later` for 30 s, doubling after each further
+lockout up to 1 h. A successful pairing resets the count. Pairing again replaces the
 stored key (one paired companion per board).
 
 Test vectors (both implementations must pass them):
@@ -191,6 +193,7 @@ runs a command sent by the board.
 {"t":"error","code":"unauthorized"}
 {"t":"error","code":"bad_message"}
 {"t":"error","code":"busy"}
+{"t":"error","code":"try_later"}
 ```
 
 ## Binary frames (WebSocket only)

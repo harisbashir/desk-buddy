@@ -55,8 +55,11 @@ struct Session {
 struct Pairing {
   uint32_t code = 0;
   uint32_t deadline_ms = 0;
-  int failures = 0;
 } g_pair;
+// Wrong guesses survive new codes and reconnects; only a success or a
+// lockout clears them, so guesses can't be reset by asking again.
+int g_pair_failures = 0;
+PairThrottle g_pair_throttle;
 
 LinkState g_link{};
 ParsedMsg g_msg;  // ~1.3 KB: keep it off the loop task's stack
@@ -227,9 +230,12 @@ void handle_text(const char* json, size_t len) {
         send_error("unauthorized");
       return;
     case MsgType::PairRequest: {
+      if (!g_pair_throttle.allowed(millis())) {
+        send_error("try_later");
+        return;
+      }
       g_pair.code = pairing_new_code([] { return esp_random(); });
       g_pair.deadline_ms = millis() + kPairWindowMs;
-      g_pair.failures = 0;
       char buf[64];
       snprintf(buf, sizeof buf, R"({"t":"pair_code","digits":6,"expires_s":%lu})",
                static_cast<unsigned long>(kPairWindowMs / 1000));
@@ -243,7 +249,9 @@ void handle_text(const char* json, size_t len) {
                 pairing_check(key, g_session.nonce, g_msg.pair_confirm.mac);
       if (!ok) {
         send_error("unauthorized");
-        if (g_pair.code && ++g_pair.failures >= kMaxPairFailures) {
+        if (g_pair.code && ++g_pair_failures >= kMaxPairFailures) {
+          g_pair_failures = 0;
+          g_pair_throttle.burned(millis());
           clear_pairing();
           publish_link();
         }
@@ -252,6 +260,8 @@ void handle_text(const char* json, size_t len) {
       memcpy(settings().pair_key, key, sizeof key);
       settings().paired = true;
       settings_save();
+      g_pair_failures = 0;
+      g_pair_throttle.reset();
       authenticate(R"({"t":"paired"})");
       return;
     }

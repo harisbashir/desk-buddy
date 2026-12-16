@@ -206,6 +206,45 @@ void test_apps_more_than_six_clamped() {
   TEST_ASSERT_EQUAL_UINT32(105, g_msg.apps.slots[5].icon_id);
 }
 
+void test_pair_throttle_locks_out_after_burned_code() {
+  PairThrottle t;
+  TEST_ASSERT_TRUE(t.allowed(1000));
+  t.burned(1000);  // three wrong guesses used up a code
+  TEST_ASSERT_FALSE(t.allowed(1000));
+  TEST_ASSERT_FALSE(t.allowed(1000 + 29999));
+  TEST_ASSERT_TRUE(t.allowed(1000 + 30000));
+}
+
+void test_pair_throttle_cooldown_doubles_and_caps() {
+  PairThrottle t;
+  uint32_t now = 0;
+  uint32_t expect_s = 30;
+  for (int i = 0; i < 12; ++i) {
+    t.burned(now);
+    TEST_ASSERT_FALSE(t.allowed(now + expect_s * 1000 - 1));
+    TEST_ASSERT_TRUE(t.allowed(now + expect_s * 1000));
+    now += expect_s * 1000;
+    expect_s = expect_s * 2 > 3600 ? 3600 : expect_s * 2;
+  }
+}
+
+void test_pair_throttle_reset_after_success() {
+  PairThrottle t;
+  t.burned(0);
+  t.burned(30000);
+  t.reset();
+  TEST_ASSERT_TRUE(t.allowed(30000));
+  t.burned(30000);
+  TEST_ASSERT_TRUE(t.allowed(60000));  // back to the first 30 s step
+}
+
+void test_pair_throttle_survives_millis_wrap() {
+  PairThrottle t;
+  t.burned(0xFFFFF000u);
+  TEST_ASSERT_FALSE(t.allowed(0x00001000u));
+  TEST_ASSERT_TRUE(t.allowed(0xFFFFF000u + 30000u));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_stats_full);
@@ -225,5 +264,9 @@ int main(int, char**) {
   RUN_TEST(test_pair_check_rejects_wrong_mac);
   RUN_TEST(test_pair_check_accepts_known_vector);
   RUN_TEST(test_apps_more_than_six_clamped);
+  RUN_TEST(test_pair_throttle_locks_out_after_burned_code);
+  RUN_TEST(test_pair_throttle_cooldown_doubles_and_caps);
+  RUN_TEST(test_pair_throttle_reset_after_success);
+  RUN_TEST(test_pair_throttle_survives_millis_wrap);
   return UNITY_END();
 }
