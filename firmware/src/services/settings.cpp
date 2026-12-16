@@ -25,16 +25,16 @@ void settings_load() {
   if (!p.begin(kNs, false)) return;  // read-write so the namespace exists
   get_str(p, "mr_url", g_settings.moonraker_url, sizeof(g_settings.moonraker_url));
   get_str(p, "mr_key", g_settings.moonraker_key, sizeof(g_settings.moonraker_key));
-  get_str(p, "bb_token", g_settings.bambu_token, sizeof(g_settings.bambu_token));
-  get_str(p, "bb_uid", g_settings.bambu_uid, sizeof(g_settings.bambu_uid));
-  get_str(p, "bb_serial", g_settings.bambu_serial, sizeof(g_settings.bambu_serial));
-  get_str(p, "bb_region", g_settings.bambu_region, sizeof(g_settings.bambu_region));
   if (p.isKey("pair_key") && p.getBytesLength("pair_key") == sizeof(g_settings.pair_key)) {
     p.getBytes("pair_key", g_settings.pair_key, sizeof(g_settings.pair_key));
   }
   g_settings.paired = p.getBool("paired", false);
   g_settings.brightness = p.getUChar("bright", g_settings.brightness);
   g_settings.idle_dim_s = p.getUShort("idle_dim", g_settings.idle_dim_s);
+  // 0.1.0 kept a Bambu cloud token here; the PC app holds it now.
+  for (const char* k : {"bb_token", "bb_uid", "bb_serial", "bb_region"}) {
+    if (p.isKey(k)) p.remove(k);
+  }
   p.end();
 }
 
@@ -43,10 +43,6 @@ void settings_save() {
   if (!p.begin(kNs, false)) return;
   p.putString("mr_url", g_settings.moonraker_url);
   p.putString("mr_key", g_settings.moonraker_key);
-  p.putString("bb_token", g_settings.bambu_token);
-  p.putString("bb_uid", g_settings.bambu_uid);
-  p.putString("bb_serial", g_settings.bambu_serial);
-  p.putString("bb_region", g_settings.bambu_region);
   p.putBytes("pair_key", g_settings.pair_key, sizeof(g_settings.pair_key));
   p.putBool("paired", g_settings.paired);
   p.putUChar("bright", g_settings.brightness);

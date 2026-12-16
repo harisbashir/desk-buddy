@@ -10,7 +10,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>DeskBuddy</AssemblyName>
     <RootNamespace>DeskBuddy.Companion</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

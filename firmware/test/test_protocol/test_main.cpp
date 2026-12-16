@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -120,10 +121,53 @@ void test_parse_config_partial() {
   const ConfigMsg& c = g_msg.config;
   TEST_ASSERT_TRUE(c.has_moonraker);
   TEST_ASSERT_EQUAL_STRING("http://printer.local:7125", c.moonraker_url);
-  TEST_ASSERT_FALSE(c.has_bambu);
   TEST_ASSERT_TRUE(c.has_brightness);
   TEST_ASSERT_EQUAL_UINT8(180, c.brightness);
   TEST_ASSERT_FALSE(c.has_idle_dim);
+}
+
+void test_parse_bambu_full() {
+  TEST_ASSERT_EQUAL(MsgType::Bambu,
+                    parse(R"({"t":"bambu","phase":"printing","file":"Cable clip v2","pct":42,"remain_min":73,)"
+                          R"("layer":57,"layers":210,"nozzle":219.94,"nozzle_target":220,"bed":64.97,"bed_target":65,)"
+                          R"("color":"#00AE42","error":"HMS 0700_8000_0002_0001","token_expired":false})"));
+  const BambuState& b = g_msg.bambu;
+  TEST_ASSERT_EQUAL(int(BambuPhase::Printing), int(b.phase));
+  TEST_ASSERT_EQUAL_STRING("Cable clip v2", b.filename);
+  TEST_ASSERT_EQUAL(42, b.percent);
+  TEST_ASSERT_EQUAL(73, b.remaining_min);
+  TEST_ASSERT_EQUAL(57, b.layer);
+  TEST_ASSERT_EQUAL(210, b.layer_total);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 219.94f, b.nozzle);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 220.0f, b.nozzle_target);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 64.97f, b.bed);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 65.0f, b.bed_target);
+  TEST_ASSERT_EQUAL_HEX32(0xFF00AE42u, b.ams_color);
+  TEST_ASSERT_EQUAL_STRING("HMS 0700_8000_0002_0001", b.error);
+  TEST_ASSERT_FALSE(b.token_expired);
+}
+
+void test_parse_bambu_phases_and_colours() {
+  const struct { const char* s; BambuPhase p; } cases[] = {
+      {"not_set_up", BambuPhase::NotSetUp}, {"offline", BambuPhase::Offline}, {"idle", BambuPhase::Idle},
+      {"preparing", BambuPhase::Preparing}, {"printing", BambuPhase::Printing}, {"paused", BambuPhase::Paused},
+      {"finished", BambuPhase::Finished},   {"failed", BambuPhase::Failed},     {"something_new", BambuPhase::Idle},
+  };
+  for (const auto& c : cases) {
+    char json[96];
+    snprintf(json, sizeof json, R"({"t":"bambu","phase":"%s"})", c.s);
+    TEST_ASSERT_EQUAL(MsgType::Bambu, parse(json));
+    TEST_ASSERT_EQUAL_MESSAGE(int(c.p), int(g_msg.bambu.phase), c.s);
+  }
+  // No phase: nothing is set up. Black is a real colour (alpha set); "" is none.
+  parse(R"({"t":"bambu","color":"#000000","token_expired":true})");
+  TEST_ASSERT_EQUAL(int(BambuPhase::NotSetUp), int(g_msg.bambu.phase));
+  TEST_ASSERT_EQUAL_HEX32(0xFF000000u, g_msg.bambu.ams_color);
+  TEST_ASSERT_TRUE(g_msg.bambu.token_expired);
+  parse(R"({"t":"bambu","phase":"idle","color":""})");
+  TEST_ASSERT_EQUAL_HEX32(0u, g_msg.bambu.ams_color);
+  parse(R"({"t":"bambu","phase":"idle","color":"#zz"})");
+  TEST_ASSERT_EQUAL_HEX32(0u, g_msg.bambu.ams_color);
 }
 
 void test_parse_ota_begin() {
@@ -264,6 +308,8 @@ int main(int, char**) {
   RUN_TEST(test_pair_check_rejects_wrong_mac);
   RUN_TEST(test_pair_check_accepts_known_vector);
   RUN_TEST(test_apps_more_than_six_clamped);
+  RUN_TEST(test_parse_bambu_full);
+  RUN_TEST(test_parse_bambu_phases_and_colours);
   RUN_TEST(test_pair_throttle_locks_out_after_burned_code);
   RUN_TEST(test_pair_throttle_cooldown_doubles_and_caps);
   RUN_TEST(test_pair_throttle_reset_after_success);

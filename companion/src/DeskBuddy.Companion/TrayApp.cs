@@ -6,7 +6,7 @@ using DeskBuddy.Protocol;
 
 namespace DeskBuddy.Companion;
 
-/// <summary>The tray icon and everything behind it: connection, engine, Bambu refresh, settings.</summary>
+/// <summary>The tray icon and everything behind it: connection, engine, Bambu session, settings.</summary>
 sealed class TrayApp : ApplicationContext
 {
     static readonly TimeSpan BambuCheckEvery = TimeSpan.FromHours(6);
@@ -20,10 +20,13 @@ sealed class TrayApp : ApplicationContext
     readonly CancellationTokenSource _cts = new();
     readonly System.Windows.Forms.Timer _bambuTimer = new() { Interval = (int)BambuCheckEvery.TotalMilliseconds };
     readonly BoardConnection _conn;
+    readonly BambuClient _bambuClient;
     Engine? _engine;
     IStatsSource? _stats;
     SmtcMediaSource? _media;
     BoardEndpoint? _endpoint;
+    readonly UsbPreference _usbPreference = new();
+    readonly System.Windows.Forms.Timer _usbTimer = new() { Interval = 5000 };
     SettingsForm? _settings;
     PairDialog? _pairDialog;
     Icon? _icon;
@@ -44,6 +47,7 @@ sealed class TrayApp : ApplicationContext
         Config = Config.Load(_configPath);
         Config.MoonrakerKey = _secrets.MoonrakerKey;
         Bambu = NewBambu(Config.BambuRegion);
+        _bambuClient = new BambuClient(() => new MqttNetBambu(), BambuLoginNow, TimeProvider.System);
         Updater = new Updater(Http);
 
         _statusItem = new ToolStripMenuItem("Starting…") { Enabled = false };
@@ -67,6 +71,13 @@ sealed class TrayApp : ApplicationContext
         _conn.Notice += m => Post(() => Notify(m));
 
         _bambuTimer.Tick += async (_, _) => await CheckBambuAsync();
+        // USB is preferred: when the cable goes in while on Wi-Fi, move over (not mid-update).
+        _usbTimer.Tick += (_, _) =>
+        {
+            if (_otaGate.CurrentCount == 0) return;
+            if (_usbPreference.ShouldSwitch(_endpoint, Connected, Discovery.FindCh340Port())) _conn.Reconnect();
+        };
+        _usbTimer.Start();
         var firstCheck = new System.Windows.Forms.Timer { Interval = 60_000 };
         firstCheck.Tick += async (_, _) => { firstCheck.Stop(); firstCheck.Dispose(); await CheckUpdatesQuietlyAsync(); };
         firstCheck.Start();
@@ -83,10 +94,11 @@ sealed class TrayApp : ApplicationContext
         try { media = _media = await SmtcMediaSource.CreateAsync(); }
         catch (Exception) { media = new NoMedia(); }
 
-        _engine = new Engine(_conn, _stats, media, new ProcessLauncher(), Config, TimeProvider.System, _tokens);
+        _engine = new Engine(_conn, _stats, media, new ProcessLauncher(), Config, TimeProvider.System, _bambuClient);
         _engine.Notice += m => Post(() => Notify(m));
         _ = Task.Run(() => _conn.RunAsync(_cts.Token));
         _ = Task.Run(() => _engine.RunAsync(_cts.Token));
+        _ = Task.Run(() => _bambuClient.RunAsync(_cts.Token));
 
         _bambuTimer.Start();
         await CheckBambuAsync();
@@ -131,9 +143,9 @@ sealed class TrayApp : ApplicationContext
             {
                 OtaResult.Ok => (true, $"Desk Buddy is now on version {r.Version.ToString(3)}."),
                 OtaResult.Rejected => (false, "Desk Buddy didn't accept the update and is still on its old version. Try again."),
-                OtaResult.Interrupted => (false, "The update was interrupted. Desk Buddy is still on its old version. Check its Wi-Fi and try again."),
+                OtaResult.Interrupted => (false, "The update was interrupted. Desk Buddy is still on its old version. Check its connection and try again."),
                 OtaResult.Timeout => (false, "Desk Buddy hasn't come back after updating. If its screen stays dark, unplug it and plug it back in."),
-                OtaResult.NeedsWifi => (false, "Firmware updates need Wi-Fi. Connect Desk Buddy to Wi-Fi, then try again."),
+                OtaResult.NeedsWifi => (false, "Desk Buddy isn't connected. Connect it by USB or Wi-Fi, then try again."),
                 _ => (false, "The update didn't finish."),
             };
         }
@@ -250,8 +262,22 @@ sealed class TrayApp : ApplicationContext
             _secrets.MoonrakerKey = Config.MoonrakerKey;
         }
         catch (Exception e) { Notify($"Couldn't save settings: {e.Message}"); }
+        _bambuClient.Reconfigure();  // signed out, or a different printer
         if (addressChanged) _conn.Reconnect();
         else if (_engine is not null) await _engine.SettingsChangedAsync();
+    }
+
+    /// <summary>Call after signing in to Bambu Lab.</summary>
+    public void BambuSignedIn() => _bambuClient.Reconfigure();
+
+    /// <summary>The printer picked in Settings and the current tokens; an empty token means signed out.</summary>
+    BambuLogin? BambuLoginNow()
+    {
+        if (Config.BambuSerial is not { Length: > 0 } serial) return null;
+        BambuTokens? t = null;
+        try { t = Bambu.Tokens; }
+        catch (Exception) { }
+        return new BambuLogin(t?.Uid ?? "", t?.Access ?? "", serial, Config.BambuRegion);
     }
 
     public void UseBambuRegion(string region)
@@ -259,6 +285,7 @@ sealed class TrayApp : ApplicationContext
         if (string.Equals(region, Config.BambuRegion, StringComparison.OrdinalIgnoreCase)) return;
         Config.BambuRegion = region;
         Bambu = NewBambu(region);
+        _bambuClient.Reconfigure();
     }
 
     BambuAuth NewBambu(string region)
@@ -266,6 +293,7 @@ sealed class TrayApp : ApplicationContext
         var auth = new BambuAuth(Http, _tokens, region);
         auth.SignInNeeded += () => Post(() =>
         {
+            _bambuClient.Reconfigure();
             if (Config.BambuSerial is not null)
                 Notify("Bambu Lab signed you out. Open Settings › Printers to sign in again.");
         });
@@ -277,7 +305,7 @@ sealed class TrayApp : ApplicationContext
         if (Bambu.Tokens is null) return;
         var before = Bambu.Tokens?.Access;
         await Bambu.RefreshIfNeededAsync(DateTimeOffset.UtcNow);
-        if (Bambu.Tokens?.Access != before && _engine is not null) await _engine.SettingsChangedAsync();
+        if (Bambu.Tokens?.Access != before) _bambuClient.Reconfigure();
     }
 
     // ---------- misc ----------

@@ -11,15 +11,16 @@ public sealed record BoardEndpoint(string? Host, int Port, string? SerialPort)
 }
 
 /// <summary>
-/// Finds the board: desk-buddy.local over Wi-Fi (Windows 10+ resolves .local itself), then the manual
-/// address from settings, then a CH340 USB serial port.
+/// Finds the board: a CH340 USB serial port first (see <see cref="DiscoveringTransport"/>), else
+/// desk-buddy.local over Wi-Fi (Windows 10+ resolves .local itself), else the manual address from settings.
 /// </summary>
 public static class Discovery
 {
     public const string Hostname = "desk-buddy.local";
     public const int CompanionPort = 81;
 
-    public static async Task<BoardEndpoint?> FindAsync(Config config, TimeSpan timeout, Func<string?>? serialFinder = null)
+    /// <summary>The board on Wi-Fi: desk-buddy.local, else the manual address; null when neither is known.</summary>
+    public static async Task<BoardEndpoint?> FindWifiAsync(Config config, TimeSpan timeout)
     {
         if (await ResolveAsync(Hostname, timeout).ConfigureAwait(false) is { } ip)
             return new BoardEndpoint(ip, CompanionPort, null);
@@ -28,8 +29,7 @@ public static class Discovery
             var (host, port) = SplitHostPort(config.ManualAddress.Trim());
             return new BoardEndpoint(host, port, null);
         }
-        var serial = (serialFinder ?? FindCh340Port)();
-        return serial is null ? null : new BoardEndpoint(null, 0, serial);
+        return null;
     }
 
     public static (string Host, int Port) SplitHostPort(string address)
@@ -90,27 +90,54 @@ public static class Discovery
     }
 }
 
-/// <summary>A transport that finds the board each time it connects, so a move from USB to Wi-Fi is picked up.</summary>
+/// <summary>
+/// A transport that finds the board each time it connects: USB when the cable is in and the board
+/// answers on it, otherwise Wi-Fi. A move between the two is picked up on the next connect.
+/// </summary>
 public sealed class DiscoveringTransport : ITransport
 {
     readonly Config _config;
     readonly Action<BoardEndpoint?>? _found;
+    readonly Func<string?> _serialFinder;
+    readonly Func<Config, Task<BoardEndpoint?>> _wifiFinder;
+    readonly Func<BoardEndpoint, ITransport> _create;
     ITransport? _inner;
 
-    public DiscoveringTransport(Config config, Action<BoardEndpoint?>? found = null)
+    public DiscoveringTransport(Config config, Action<BoardEndpoint?>? found = null, Func<string?>? serialFinder = null,
+        Func<Config, Task<BoardEndpoint?>>? wifiFinder = null, Func<BoardEndpoint, ITransport>? create = null)
     {
         _config = config;
         _found = found;
+        _serialFinder = serialFinder ?? Discovery.FindCh340Port;
+        _wifiFinder = wifiFinder ?? (c => Discovery.FindWifiAsync(c, TimeSpan.FromSeconds(3)));
+        _create = create ?? (ep => ep.CreateTransport());
     }
 
     public bool SupportsBinary => _inner?.SupportsBinary ?? false;
 
     public async Task ConnectAsync(CancellationToken ct)
     {
-        var ep = await Discovery.FindAsync(_config, TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        if (_serialFinder() is { } port)
+        {
+            var usb = new BoardEndpoint(null, 0, port);
+            var t = _create(usb);
+            try
+            {
+                await t.ConnectAsync(ct).ConfigureAwait(false);
+                _inner = t;
+                _found?.Invoke(usb);
+                return;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Port busy (e.g. a serial monitor) or the board isn't answering on it: try Wi-Fi.
+                await t.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        var ep = await _wifiFinder(_config).ConfigureAwait(false);
         _found?.Invoke(ep);
-        if (ep is null) throw new IOException("Desk Buddy not found on the network or USB");
-        _inner = ep.CreateTransport();
+        if (ep is null) throw new IOException("Desk Buddy not found on USB or the network");
+        _inner = _create(ep);
         await _inner.ConnectAsync(ct).ConfigureAwait(false);
     }
 
@@ -119,4 +146,21 @@ public sealed class DiscoveringTransport : ITransport
     public IAsyncEnumerable<TransportMessage> ReadAsync(CancellationToken ct) => Inner.ReadAsync(ct);
     public ValueTask DisposeAsync() => _inner?.DisposeAsync() ?? ValueTask.CompletedTask;
     ITransport Inner => _inner ?? throw new InvalidOperationException("not connected");
+}
+
+/// <summary>
+/// Decides when a Wi-Fi session should give way to USB: once each time the cable is plugged in, so a
+/// port that doesn't work (busy, or the board not answering) isn't retried until it is replugged.
+/// </summary>
+public sealed class UsbPreference
+{
+    string? _tried;
+
+    public bool ShouldSwitch(BoardEndpoint? current, bool connected, string? usbPort)
+    {
+        if (usbPort is null) { _tried = null; return false; }
+        if (!connected || current is not { Host: not null } || usbPort == _tried) return false;
+        _tried = usbPort;
+        return true;
+    }
 }

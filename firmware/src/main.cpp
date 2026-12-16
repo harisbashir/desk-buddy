@@ -28,7 +28,6 @@ void setup() {
   pair_sheet_init();
   companion_link_begin();
   moonraker_begin();
-  bambu_begin();
   Serial.println("desk-buddy ready");
 }
 
@@ -36,7 +35,6 @@ void loop() {
   wifi_setup_loop();
   companion_link_loop();
   moonraker_loop();
-  bambu_loop();
   backlight_loop();
   display_loop();
   delay(5);

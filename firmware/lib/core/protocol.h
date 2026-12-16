@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "bambu_model.h"
+
 constexpr uint32_t kProtocolVersion = 1;
 
 struct PcStats {
@@ -39,11 +41,6 @@ struct ConfigMsg {
   bool has_moonraker;
   char moonraker_url[96];
   char moonraker_key[64];
-  bool has_bambu;
-  char bambu_token[1024];
-  char bambu_uid[24];
-  char bambu_serial[24];
-  char bambu_region[8];
   bool has_brightness;
   uint8_t brightness;
   bool has_idle_dim;
@@ -74,7 +71,7 @@ struct OtaBeginMsg {
   char sha256[65];
 };
 
-enum class MsgType { Hello, Auth, PairRequest, PairConfirm, Stats, Media, Apps, Config, OtaBegin, OtaEnd, Unknown };
+enum class MsgType { Hello, Auth, PairRequest, PairConfirm, Stats, Media, Apps, Config, OtaBegin, OtaEnd, Bambu, Unknown };
 
 struct ParsedMsg {
   MsgType type;
@@ -88,6 +85,7 @@ struct ParsedMsg {
     AppList apps;
     ConfigMsg config;
     OtaBeginMsg ota_begin;
+    BambuState bambu;
   };
 };
 

@@ -2,7 +2,9 @@
 
 #include <ArduinoJson.h>
 
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -17,7 +19,7 @@ constexpr TypeName kTypes[] = {
     {"hello", MsgType::Hello},       {"auth", MsgType::Auth},     {"pair_request", MsgType::PairRequest},
     {"pair_confirm", MsgType::PairConfirm}, {"stats", MsgType::Stats}, {"media", MsgType::Media},
     {"apps", MsgType::Apps},         {"config", MsgType::Config}, {"ota_begin", MsgType::OtaBegin},
-    {"ota_end", MsgType::OtaEnd},
+    {"ota_end", MsgType::OtaEnd},    {"bambu", MsgType::Bambu},
 };
 
 MsgType type_of(const char* t) {
@@ -51,11 +53,36 @@ void build_filter(MsgType type, JsonDocument& f) {
       break;
     }
     case MsgType::Config:
-      f["moonraker"] = true; f["bambu"] = true; f["display"] = true;
+      f["moonraker"] = true; f["display"] = true;
       break;
     case MsgType::OtaBegin: f["size"] = true; f["sha256"] = true; break;
+    case MsgType::Bambu:
+      for (const char* k : {"phase", "file", "pct", "remain_min", "layer", "layers", "nozzle", "nozzle_target", "bed",
+                            "bed_target", "color", "error", "token_expired"})
+        f[k] = true;
+      break;
     default: break;
   }
+}
+
+BambuPhase bambu_phase(const char* s) {
+  if (!s) return BambuPhase::NotSetUp;
+  const struct { const char* name; BambuPhase phase; } kPhases[] = {
+      {"not_set_up", BambuPhase::NotSetUp}, {"offline", BambuPhase::Offline},   {"idle", BambuPhase::Idle},
+      {"preparing", BambuPhase::Preparing}, {"printing", BambuPhase::Printing}, {"paused", BambuPhase::Paused},
+      {"finished", BambuPhase::Finished},   {"failed", BambuPhase::Failed},
+  };
+  for (const auto& e : kPhases)
+    if (strcmp(e.name, s) == 0) return e.phase;
+  return BambuPhase::Idle;  // a newer companion's state: the printer is there, not printing
+}
+
+// "#RRGGBB" → 0xFFRRGGBB (alpha set so black isn't "none"); anything else → 0.
+uint32_t bambu_color(const char* s) {
+  if (!s || s[0] != '#' || strlen(s) != 7) return 0;
+  for (int i = 1; i < 7; ++i)
+    if (!isxdigit(static_cast<unsigned char>(s[i]))) return 0;
+  return 0xFF000000u | static_cast<uint32_t>(strtoul(s + 1, nullptr, 16));
 }
 
 float num_or_nan(JsonVariantConst v) { return v.is<float>() ? v.as<float>() : NAN; }
@@ -173,14 +200,6 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
         copy(c.moonraker_url, mr["url"]);
         copy(c.moonraker_key, mr["key"]);
       }
-      JsonObjectConst bb = doc["bambu"];
-      if (bb) {
-        c.has_bambu = true;
-        copy(c.bambu_token, bb["token"]);
-        copy(c.bambu_uid, bb["uid"]);
-        copy(c.bambu_serial, bb["serial"]);
-        copy(c.bambu_region, bb["region"]);
-      }
       JsonObjectConst d = doc["display"];
       if (d["brightness"].is<long>()) {
         c.has_brightness = true;
@@ -198,6 +217,24 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
       out.ota_begin.size = doc["size"] | 0u;
       copy(out.ota_begin.sha256, doc["sha256"]);
       break;
+    case MsgType::Bambu: {
+      BambuState& b = out.bambu;
+      bambu_reset(b);
+      b.phase = bambu_phase(doc["phase"].as<const char*>());
+      copy(b.filename, doc["file"]);
+      b.percent = doc["pct"] | 0;
+      b.remaining_min = doc["remain_min"] | 0;
+      b.layer = doc["layer"] | 0;
+      b.layer_total = doc["layers"] | 0;
+      b.nozzle = doc["nozzle"] | 0.0f;
+      b.nozzle_target = doc["nozzle_target"] | 0.0f;
+      b.bed = doc["bed"] | 0.0f;
+      b.bed_target = doc["bed_target"] | 0.0f;
+      b.ams_color = bambu_color(doc["color"].as<const char*>());
+      copy(b.error, doc["error"]);
+      b.token_expired = doc["token_expired"] | false;
+      break;
+    }
     default: break;
   }
   out.type = type;

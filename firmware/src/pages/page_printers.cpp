@@ -35,7 +35,7 @@ struct Card {
   lv_obj_t* bed;
   lv_obj_t* footer;
   lv_obj_t* swatch;  // Bambu: loaded filament colour
-  lv_obj_t* note;    // Bambu: "Cloud · read-only" or the HMS error
+  lv_obj_t* note;    // Bambu: "Via PC app · read-only" or the HMS error
 };
 
 Card g_sovol{};
@@ -177,7 +177,7 @@ void create(void* parent) {
   lv_obj_set_style_bg_opa(g_bambu.swatch, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(g_bambu.swatch, 1, 0);
   lv_obj_set_style_border_color(g_bambu.swatch, theme::secondary(), 0);  // black filament stays visible
-  g_bambu.note = text(frow, &db_font_caption, theme::secondary(), "Cloud · read-only");
+  g_bambu.note = text(frow, &db_font_caption, theme::secondary(), "Via PC app · read-only");
   lv_obj_set_flex_grow(g_bambu.note, 1);
   lv_label_set_long_mode(g_bambu.note, LV_LABEL_LONG_WRAP);
 
@@ -326,7 +326,7 @@ void on_bambu(Topic, const void* payload, void*) {
     set_text(c.detail, b.token_expired ? "Sign in again in Desk Buddy on your PC." : "Sign in from Desk Buddy on your PC.");
     show(c.live, false);
     show(c.swatch, false);
-    set_text(c.note, "Cloud · read-only");
+    set_text(c.note, "Via PC app · read-only");
     lv_obj_set_style_text_color(c.note, theme::secondary(), 0);
     return;
   }
@@ -368,7 +368,7 @@ void on_bambu(Topic, const void* payload, void*) {
   show(c.swatch, b.ams_color != 0 && !offline);
   if (b.ams_color) lv_obj_set_style_bg_color(c.swatch, lv_color_hex(b.ams_color & 0xFFFFFF), 0);
   const bool err = b.error[0] && !offline;
-  set_text(c.note, err ? b.error : "Cloud · read-only");
+  set_text(c.note, err ? b.error : "Via PC app · read-only");
   lv_obj_set_style_text_color(c.note, err ? theme::destructive() : theme::secondary(), 0);
 }
 }  // namespace

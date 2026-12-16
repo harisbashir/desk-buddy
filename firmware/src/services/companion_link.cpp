@@ -14,6 +14,7 @@
 #include "hal/display.h"
 #include "pairing.h"
 #include "protocol.h"
+#include "serial_bin.h"
 #include "hal/backlight.h"
 #include "services/bambu.h"
 #include "services/moonraker.h"
@@ -67,6 +68,7 @@ ParsedMsg g_msg;  // ~1.3 KB: keep it off the loop task's stack
 char* g_line = nullptr;  // kMaxText + 1, on the heap: static DRAM is full
 size_t g_line_len = 0;
 bool g_line_overflow = false;
+BinAssembler g_usb_bin(kMaxBinary);  // binary frames arriving as base64 lines over USB
 
 // ---- async_tcp task side: copy frames into the queue ------------------------
 
@@ -177,10 +179,12 @@ void start_session(Transport t, uint32_t client) {
 
 void end_session() {
   ota_abort();
+  g_usb_bin.reset();
   if (g_session.transport == Transport::Ws) g_ws->close(g_session.client);
   g_session = Session{};
   clear_pairing();
   publish_link();
+  bambu_link_lost();
 }
 
 void authenticate(const char* reply) {
@@ -200,14 +204,6 @@ void apply_config(const ConfigMsg& c) {
   if (c.has_moonraker) {
     settings_save();
     moonraker_reconfigure();
-  }
-  if (c.has_bambu) {
-    memcpy(s.bambu_token, c.bambu_token, sizeof s.bambu_token);
-    memcpy(s.bambu_uid, c.bambu_uid, sizeof s.bambu_uid);
-    memcpy(s.bambu_serial, c.bambu_serial, sizeof s.bambu_serial);
-    memcpy(s.bambu_region, c.bambu_region, sizeof s.bambu_region);
-    settings_save();
-    bambu_reconfigure();
   }
   if (c.has_brightness) {
     s.brightness = c.brightness;
@@ -277,10 +273,9 @@ void handle_text(const char* json, size_t len) {
     case MsgType::Media: bus_publish(Topic::Media, &g_msg.media); break;
     case MsgType::Apps: bus_publish(Topic::Apps, &g_msg.apps); break;
     case MsgType::Config: apply_config(g_msg.config); break;
+    case MsgType::Bambu: bambu_set(g_msg.bambu); break;
     case MsgType::OtaBegin:
-      // Wi-Fi only: binary frames are not carried over serial.
-      if (g_session.transport != Transport::Ws ||
-          !ota_begin_session(g_msg.ota_begin.size, g_msg.ota_begin.sha256)) {
+      if (!ota_begin_session(g_msg.ota_begin.size, g_msg.ota_begin.sha256)) {
         send_error("bad_message");
         break;
       }
@@ -377,8 +372,32 @@ void handle_usb_line(const char* line, size_t len) {
     g_ws->close(g_session.client);
     g_session = Session{};
   }
-  if (g_session.transport != Transport::Usb) start_session(Transport::Usb, 0);
-  handle_text(line, len);
+  if (g_session.transport != Transport::Usb) {
+    g_usb_bin.reset();
+    start_session(Transport::Usb, 0);
+  }
+  BinChunk chunk;
+  if (!serial_bin_parse(line, len, chunk)) {
+    handle_text(line, len);
+    return;
+  }
+  g_session.last_rx_ms = millis();
+  if (!g_session.authed) {
+    send_error("unauthorized");
+    return;
+  }
+  BinAssembler::Result r = g_usb_bin.feed(chunk);
+  if (r == BinAssembler::Result::Bad) {
+    send_error("bad_message");
+    return;
+  }
+  char ack[48];
+  snprintf(ack, sizeof ack, R"({"t":"bin_ok","off":%lu})", static_cast<unsigned long>(g_usb_bin.next()));
+  send_raw(ack);  // before the frame's own reply (e.g. ota_progress)
+  if (r == BinAssembler::Result::Done) {
+    handle_binary(g_usb_bin.data(), g_usb_bin.size());
+    g_usb_bin.release();
+  }
 }
 
 void poll_usb() {

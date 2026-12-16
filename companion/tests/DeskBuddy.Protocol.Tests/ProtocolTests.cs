@@ -21,13 +21,13 @@ public class ProtocolTests
     }
 
     [Fact]
-    public void Encode_Config_NestsGroupsAndMapsRegion()
+    public void Encode_Config_NestsGroups()
     {
-        var json = Codec.Encode(new BoardConfig("http://printer.local:7125", "", new BambuConfig("tok", "42", "SER", "global"), 200, 300));
+        var json = Codec.Encode(new BoardConfig("http://printer.local:7125", "", 200, 300));
         var root = Parse(json);
         Assert.Equal("config", root.GetProperty("t").GetString());
         Assert.Equal("http://printer.local:7125", root.GetProperty("moonraker").GetProperty("url").GetString());
-        Assert.Equal("us", root.GetProperty("bambu").GetProperty("region").GetString());
+        Assert.False(root.TryGetProperty("bambu", out _));  // the PC app holds the Bambu session
         Assert.Equal(200, root.GetProperty("display").GetProperty("brightness").GetInt32());
         Assert.Equal(300, root.GetProperty("display").GetProperty("idle_dim_s").GetInt32());
     }
@@ -35,10 +35,55 @@ public class ProtocolTests
     [Fact]
     public void Encode_Config_OmitsAbsentGroups()
     {
-        var root = Parse(Codec.Encode(new BoardConfig(null, null, null, 120, null)));
+        var root = Parse(Codec.Encode(new BoardConfig(null, null, 120, null)));
         Assert.False(root.TryGetProperty("moonraker", out _));
-        Assert.False(root.TryGetProperty("bambu", out _));
         Assert.False(root.GetProperty("display").TryGetProperty("idle_dim_s", out _));
+    }
+
+    [Fact]
+    public void Encode_Bambu_AllFields()
+    {
+        var root = Parse(Codec.Encode(new BambuStatus(BambuPhase.Printing, "Cable clip v2", 42, 73, 57, 210,
+            219.94f, 220, 64.97f, 65, 0xFF00AE42, "HMS 0700_8000_0002_0001", false)));
+        Assert.Equal("bambu", root.GetProperty("t").GetString());
+        Assert.Equal("printing", root.GetProperty("phase").GetString());
+        Assert.Equal("Cable clip v2", root.GetProperty("file").GetString());
+        Assert.Equal(42, root.GetProperty("pct").GetInt32());
+        Assert.Equal(73, root.GetProperty("remain_min").GetInt32());
+        Assert.Equal(57, root.GetProperty("layer").GetInt32());
+        Assert.Equal(210, root.GetProperty("layers").GetInt32());
+        Assert.Equal(219.94, root.GetProperty("nozzle").GetDouble(), 2);
+        Assert.Equal(220, root.GetProperty("nozzle_target").GetDouble());
+        Assert.Equal(64.97, root.GetProperty("bed").GetDouble(), 2);
+        Assert.Equal(65, root.GetProperty("bed_target").GetDouble());
+        Assert.Equal("#00AE42", root.GetProperty("color").GetString());
+        Assert.Equal("HMS 0700_8000_0002_0001", root.GetProperty("error").GetString());
+        Assert.False(root.GetProperty("token_expired").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(BambuPhase.NotSetUp, "not_set_up")]
+    [InlineData(BambuPhase.Offline, "offline")]
+    [InlineData(BambuPhase.Idle, "idle")]
+    [InlineData(BambuPhase.Preparing, "preparing")]
+    [InlineData(BambuPhase.Paused, "paused")]
+    [InlineData(BambuPhase.Finished, "finished")]
+    [InlineData(BambuPhase.Failed, "failed")]
+    public void Encode_Bambu_PhaseNames(BambuPhase phase, string name)
+    {
+        var root = Parse(Codec.Encode(BambuStatus.NotSetUp with { Phase = phase }));
+        Assert.Equal(name, root.GetProperty("phase").GetString());
+    }
+
+    [Fact]
+    public void Encode_Bambu_NoSpool_OmitsColour()
+    {
+        var root = Parse(Codec.Encode(BambuStatus.NotSetUp with { Phase = BambuPhase.Idle, TokenExpired = true }));
+        Assert.False(root.TryGetProperty("color", out _));
+        Assert.True(root.GetProperty("token_expired").GetBoolean());
+        // Black is a real spool colour, not "none".
+        root = Parse(Codec.Encode(BambuStatus.NotSetUp with { Color = 0xFF000000 }));
+        Assert.Equal("#000000", root.GetProperty("color").GetString());
     }
 
     [Fact]

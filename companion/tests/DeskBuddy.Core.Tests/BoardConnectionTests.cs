@@ -25,6 +25,32 @@ public class BoardConnectionTests
     }
 
     [Fact]
+    public async Task HelloMidSession_BoardRestarted_ReportsReconnectAndKeepsKey()
+    {
+        // Over USB the link survives a board restart (e.g. after a firmware update): the board's
+        // fresh hello is the only sign, and it may be followed by "unauthorized" for a stats line.
+        await using var rig = new Rig(StoredKey);
+        var seen = new List<ConnectionStatus>();
+        rig.Conn.StatusChanged += s => { lock (seen) seen.Add(s); };
+        rig.Start();
+        await Wait.Until(() => rig.Attempts == 1 && rig.Current.Connected, "connect");
+        rig.Current.Board(Hello(true));
+        await Wait.Until(() => rig.Current.SentTypes().Contains("auth"), "auth");
+        rig.Current.Board("""{"t":"auth_ok"}""");
+        await Wait.Until(() => rig.Conn.Status == ConnectionStatus.Connected, "connected");
+        lock (seen) seen.Clear();
+
+        rig.Current.Board(Hello(true));
+        rig.Current.Board("""{"t":"error","code":"unauthorized"}""");
+        await Wait.Until(() => rig.Current.SentTypes().Count(t => t == "auth") == 2, "auth again");
+        rig.Current.Board("""{"t":"auth_ok"}""");
+        await Wait.Until(() => rig.Conn.Status == ConnectionStatus.Connected, "connected again");
+        lock (seen) Assert.Equal(new[] { ConnectionStatus.Connecting, ConnectionStatus.Connected }, seen);
+        Assert.Equal(StoredKey, rig.Keys.Key);
+        Assert.DoesNotContain("pair_request", rig.Current.SentTypes());
+    }
+
+    [Fact]
     public async Task UnknownBoard_RaisesNeedsPairing()
     {
         await using var rig = new Rig(key: null);

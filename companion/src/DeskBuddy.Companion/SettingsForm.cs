@@ -111,7 +111,7 @@ sealed class SettingsForm : Form
         _firmware,
         Ui.Heading("Address"),
         _address,
-        Ui.Hint("Leave empty and Desk Buddy is found automatically as desk-buddy.local, or over USB. " +
+        Ui.Hint("Leave empty and Desk Buddy is found automatically: over USB when it's plugged into this PC, else as desk-buddy.local on Wi-Fi. " +
                 "If it isn't found (some networks and firewalls block this), enter the address shown in Desk Buddy's Settings, like 192.168.1.40."),
         Ui.Heading("Updates"),
         Ui.Text($"Desk Buddy for Windows {TrayApp.AppVersion.ToString(3)}"),
@@ -187,7 +187,7 @@ sealed class SettingsForm : Form
             return;
         }
         if (MessageBox.Show(this, $"Update Desk Buddy to firmware {_release.Version.ToString(3)}?\n\n" +
-                "This takes about a minute. Desk Buddy restarts at the end. Keep it powered and on Wi-Fi until it's done.",
+                "This takes about a minute. Desk Buddy restarts at the end. Keep it powered and connected until it's done.",
                 "Update Firmware", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
 
         _updateCts = new CancellationTokenSource();
@@ -332,6 +332,7 @@ sealed class SettingsForm : Form
             _app.UseBambuRegion(_region.SelectedIndex == 1 ? "china" : "global");
             using var d = new BambuSignInDialog(_app.Bambu);
             d.ShowDialog(this);
+            _app.BambuSignedIn();
         }
         await RefreshPrintersAsync();
     }

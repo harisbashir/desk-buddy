@@ -35,6 +35,9 @@ public sealed class LhmStatsSource : IStatsSource
         float? cpuTemp = Value(cpu, SensorType.Temperature, "Core (Tctl/Tdie)") ?? Value(cpu, SensorType.Temperature, "CPU Package");
         float gpuLoad = Value(gpu, SensorType.Load, "GPU Core") ?? 0;
         float? gpuTemp = Value(gpu, SensorType.Temperature, "GPU Core");
+        // Without the PawnIO driver LHM reports 0 °C rather than nothing: show "—", not "0°".
+        if (cpuTemp is <= 0) cpuTemp = null;
+        if (gpuTemp is <= 0) gpuTemp = null;
         float vramUsed = Value(gpu, SensorType.SmallData, "GPU Memory Used") ?? 0;
         float vramTotal = Value(gpu, SensorType.SmallData, "GPU Memory Total") ?? 0;
         // Memory sensors are in GB.

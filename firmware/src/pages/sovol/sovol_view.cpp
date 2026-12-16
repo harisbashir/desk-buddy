@@ -268,9 +268,10 @@ void sovol_view_open() {
   lv_obj_set_style_pad_hor(more, 0, 0);
   lv_obj_set_size(more, theme::kTouchMin, theme::kTouchMin - 4);
   lv_obj_align(more, LV_ALIGN_TOP_RIGHT, -theme::kGap, 2);
-  lv_obj_t* stop = hold_button_create(g_view, "E-Stop", 1500, on_estop, nullptr, ICON_STOP,
-                                      "Hold for 1.5 s to stop the printer");
-  lv_obj_set_height(stop, theme::kTouchMin - 4);
+  // Compact: red stop glyph only. A short tap explains it; holding 1.5 s fires it.
+  lv_obj_t* stop = hold_button_create(g_view, nullptr, 1500, on_estop, nullptr, ICON_STOP,
+                                      "Hold the red stop button for 1.5 s to emergency-stop the printer");
+  lv_obj_set_size(stop, theme::kTouchMin + 8, theme::kTouchMin - 4);
   lv_obj_align_to(stop, more, LV_ALIGN_OUT_LEFT_MID, -theme::kGap, 0);
 
   // Segmented control.

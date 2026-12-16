@@ -65,7 +65,7 @@ void macro_label(const char* name, const char* prefix, char* out, size_t len) {
   out[0] = 0;
   if (!name) return;
   bool stripped = false;
-  if (prefix) {
+  if (prefix && *prefix) {
     size_t n = strlen(prefix);
     if (strncasecmp(name, prefix, n) == 0) {
       name += n;

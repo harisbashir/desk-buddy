@@ -55,30 +55,28 @@ public class LauncherTests
     }
 
     [Fact]
-    public async Task Connect_SendsBambuConfig_WhenSignedInAndPrinterPicked()
+    public async Task Connect_NeverSendsBambuSecrets()
     {
         var rig = await Rig.ConnectedAsync();
         await using var __ = rig;
-        var store = new MemoryTokenStore { Tokens = new("acc", "ref", DateTimeOffset.UtcNow.AddDays(60), "42") };
         var config = new Config { BambuSerial = "SER1", BambuRegion = "china" };
-        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), config, rig.Time, store).RunAsync(rig.Token);
+        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), config, rig.Time).RunAsync(rig.Token);
         await Wait.Until(() => rig.Current.SentTypes().Contains("config"), "config");
-        var b = rig.Current.LastSent("config").GetProperty("bambu");
-        Assert.Equal("acc", b.GetProperty("token").GetString());
-        Assert.Equal("42", b.GetProperty("uid").GetString());
-        Assert.Equal("SER1", b.GetProperty("serial").GetString());
-        Assert.Equal("cn", b.GetProperty("region").GetString());
+        Assert.False(rig.Current.LastSent("config").TryGetProperty("bambu", out _));
     }
 
     [Fact]
-    public async Task Connect_NoBambuConfig_WithoutPrinter()
+    public async Task Connect_SendsBambuStatus_ThenEveryChange()
     {
         var rig = await Rig.ConnectedAsync();
         await using var __ = rig;
-        var store = new MemoryTokenStore { Tokens = new("acc", "ref", DateTimeOffset.UtcNow.AddDays(60), "42") };
-        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), new Config(), rig.Time, store).RunAsync(rig.Token);
-        await Wait.Until(() => rig.Current.SentTypes().Contains("config"), "config");
-        Assert.False(rig.Current.LastSent("config").TryGetProperty("bambu", out _));
+        var bambu = new FakeBambu { Current = BambuStatus.NotSetUp with { Phase = BambuPhase.Idle } };
+        _ = new Engine(rig.Conn, new FakeStats(), new FakeMedia(), new FakeLauncher(), new Config(), rig.Time, bambu).RunAsync(rig.Token);
+        await Wait.Until(() => rig.Current.SentTypes().Contains("bambu"), "bambu");
+        Assert.Equal("idle", rig.Current.LastSent("bambu").GetProperty("phase").GetString());
+        bambu.Raise(BambuStatus.NotSetUp with { Phase = BambuPhase.Printing, Pct = 12 });
+        await Wait.Until(() => rig.Current.LastSent("bambu").GetProperty("pct").GetInt32() == 12, "change");
+        Assert.Equal("printing", rig.Current.LastSent("bambu").GetProperty("phase").GetString());
     }
 
     [Fact]
@@ -143,4 +141,11 @@ public class LauncherTests
         Assert.Equal(2, rig.Current.LastSent("apps").GetProperty("apps").GetArrayLength());
         Assert.Equal(2, rig.Current.SentTypes().Count(t => t == "config"));
     }
+}
+
+sealed class FakeBambu : DeskBuddy.Core.Bambu.IBambuSource
+{
+    public BambuStatus Current { get; set; } = BambuStatus.NotSetUp;
+    public event Action<BambuStatus>? Changed;
+    public void Raise(BambuStatus s) { Current = s; Changed?.Invoke(s); }
 }

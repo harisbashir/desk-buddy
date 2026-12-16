@@ -23,8 +23,8 @@ namespace {
 constexpr float kCpuHot = 85.0f;  // °C: ring and temperature turn orange at or above
 constexpr float kGpuHot = 83.0f;
 constexpr int kIconSrc = 48, kIcon = 28;
-constexpr int kLeftX = 12, kLeftW = 136;
-constexpr int kTileX = 160, kTileW = 48, kTileH = 68, kTileGap = 8, kTileY = 10;
+constexpr int kLeftX = 8, kLeftW = 136;
+constexpr int kTileX = 150, kTileW = 58, kTileH = 68, kTileGap = 4, kTileY = 10;
 
 struct Gauge {
   lv_obj_t* ring;
@@ -32,7 +32,8 @@ struct Gauge {
   lv_obj_t* temp;
 };
 struct Meter {
-  lv_obj_t* value;
+  lv_obj_t* value;  // used, in the body font
+  lv_obj_t* total;  // "/ 33.9 GB", smaller and secondary so the pair fits beside the title
   lv_obj_t* bar;
 };
 struct Tile {
@@ -88,10 +89,18 @@ Meter make_meter(int y, const char* title) {
   lv_obj_t* t = label(g_root, &db_font_caption, theme::secondary());
   lv_label_set_text(t, title);
   lv_obj_set_pos(t, kLeftX, y + 3);
-  m.value = label(g_root, &db_font_body, theme::label());
-  lv_obj_set_width(m.value, kLeftW - 40);
-  lv_obj_set_style_text_align(m.value, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_pos(m.value, kLeftX + 40, y);
+  lv_obj_t* row = lv_obj_create(g_root);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, kLeftW - 36, 20);
+  lv_obj_set_pos(row, kLeftX + 36, y);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 3, 0);
+  m.value = label(row, &db_font_body, theme::label());
+  m.total = label(row, &db_font_caption, theme::secondary());
+  lv_obj_set_style_pad_bottom(m.total, 2, 0);
   m.bar = lv_bar_create(g_root);
   lv_obj_set_size(m.bar, kLeftW, 6);
   lv_obj_set_pos(m.bar, kLeftX, y + 24);
@@ -141,7 +150,8 @@ Tile make_tile(int i) {
   lv_obj_align(t.image, LV_ALIGN_TOP_MID, 0, 10);
   lv_obj_add_flag(t.image, LV_OBJ_FLAG_HIDDEN);
   t.name = label(t.btn, &db_font_caption, theme::label());
-  lv_obj_set_width(t.name, kTileW - 4);
+  lv_obj_set_width(t.name, kTileW - 2);
+  lv_obj_set_style_text_letter_space(t.name, -1, 0);  // "WhatsApp" fits at 12 px
   lv_label_set_long_mode(t.name, LV_LABEL_LONG_DOT);
   lv_obj_set_style_text_align(t.name, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(t.name, LV_ALIGN_TOP_MID, 0, 46);
@@ -163,13 +173,15 @@ void set_gauge(Gauge& g, float load, float temp, float hot) {
 void set_meter(Meter& m, uint32_t used, uint32_t total) {
   if (total == 0) {
     lv_label_set_text(m.value, "\xE2\x80\x94");
+    lv_label_set_text(m.total, "");
     lv_bar_set_value(m.bar, 0, LV_ANIM_OFF);
     return;
   }
   char u[12], t[12];
   format_gb(used, u, sizeof u);
   format_gb(total, t, sizeof t);
-  lv_label_set_text_fmt(m.value, "%s / %s GB", u, t);
+  lv_label_set_text(m.value, u);
+  lv_label_set_text_fmt(m.total, "/ %s GB", t);
   lv_bar_set_value(m.bar, static_cast<int32_t>((used * 1000ULL) / total), LV_ANIM_OFF);
 }
 
