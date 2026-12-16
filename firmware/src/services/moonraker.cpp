@@ -437,7 +437,7 @@ void moonraker_begin() {
   g_events = xQueueCreate(16, sizeof(Event));
   g_cmds = xQueueCreate(8, sizeof(Command));
   g_cfg = xQueueCreate(1, sizeof(Config));
-  xTaskCreatePinnedToCore(task, "moonraker", 8192, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "moonraker", 6656, nullptr, 1, nullptr, 0);
   moonraker_reconfigure();
 }
 

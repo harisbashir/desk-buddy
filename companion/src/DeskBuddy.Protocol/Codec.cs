@@ -56,6 +56,9 @@ public static class Codec
                 case BoardConfig c:
                     WriteConfig(w, c);
                     break;
+                case BambuStatus b:
+                    WriteBambu(w, b);
+                    break;
                 case ClientHello h:
                     w.WriteString("t", "hello");
                     w.WriteNumber("v", ProtocolInfo.Version);
@@ -101,15 +104,6 @@ public static class Codec
             w.WriteString("key", c.MoonrakerKey ?? "");
             w.WriteEndObject();
         }
-        if (c.Bambu is { } b)
-        {
-            w.WriteStartObject("bambu");
-            w.WriteString("token", b.Token);
-            w.WriteString("uid", b.Uid);
-            w.WriteString("serial", b.Serial);
-            w.WriteString("region", BoardRegion(b.Region));
-            w.WriteEndObject();
-        }
         if (c.Brightness is not null || c.IdleDimS is not null)
         {
             w.WriteStartObject("display");
@@ -119,8 +113,33 @@ public static class Codec
         }
     }
 
-    public static string BoardRegion(string region) =>
-        region.Equals("china", StringComparison.OrdinalIgnoreCase) || region == "cn" ? "cn" : "us";
+    static void WriteBambu(Utf8JsonWriter w, BambuStatus b)
+    {
+        w.WriteString("t", "bambu");
+        w.WriteString("phase", b.Phase switch
+        {
+            BambuPhase.NotSetUp => "not_set_up",
+            BambuPhase.Offline => "offline",
+            BambuPhase.Preparing => "preparing",
+            BambuPhase.Printing => "printing",
+            BambuPhase.Paused => "paused",
+            BambuPhase.Finished => "finished",
+            BambuPhase.Failed => "failed",
+            _ => "idle",
+        });
+        w.WriteString("file", b.File);
+        w.WriteNumber("pct", b.Pct);
+        w.WriteNumber("remain_min", b.RemainMin);
+        w.WriteNumber("layer", b.Layer);
+        w.WriteNumber("layers", b.Layers);
+        w.WriteNumber("nozzle", b.Nozzle);
+        w.WriteNumber("nozzle_target", b.NozzleTarget);
+        w.WriteNumber("bed", b.Bed);
+        w.WriteNumber("bed_target", b.BedTarget);
+        if (b.Color != 0) w.WriteString("color", $"#{b.Color & 0xFFFFFF:X6}");
+        w.WriteString("error", b.Error);
+        w.WriteBoolean("token_expired", b.TokenExpired);
+    }
 
     public static IncomingMessage Decode(string json)
     {

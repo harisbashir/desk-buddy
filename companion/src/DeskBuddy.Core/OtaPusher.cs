@@ -14,7 +14,7 @@ public enum OtaResult
     Interrupted,
     /// <summary>The board accepted the image but didn't come back within <see cref="OtaPusher.RebootTimeout"/>.</summary>
     Timeout,
-    /// <summary>Not connected over Wi-Fi: updates need binary frames, which USB doesn't carry.</summary>
+    /// <summary>The link carries no binary frames (kept for transports without them).</summary>
     NeedsWifi,
 }
 

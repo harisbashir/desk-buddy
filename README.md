@@ -4,10 +4,10 @@ A touchscreen desk companion built on the ESP32 "Cheap Yellow Display" (ESP32-24
 
 - **PC**: CPU, RAM and GPU load and temperatures from a Windows PC, plus one-tap app launchers.
 - **Music**: what's playing (Spotify or any Windows media session) with play/pause, next, previous and volume.
-- **Printers**: live status and full controls for a Klipper/Moonraker printer, and read-only status for a Bambu Lab printer via Bambu's cloud.
+- **Printers**: live status and full controls for a Klipper/Moonraker printer, and read-only status for a Bambu Lab printer (the PC app reads it from Bambu's cloud and passes it on).
 - Pages are modules, so new ones are easy to add.
 
-It talks to your PC over Wi-Fi, so it can sit anywhere with USB-C power; plugged into the PC, it also works over USB. A small Windows tray app (the companion) sends PC stats and media info and runs the button actions.
+Plugged into the PC it talks over USB; unplug it and carry it to another room and it carries on over Wi-Fi, then moves back to USB when you plug it in again. A small Windows tray app (the companion) sends PC stats and media info and runs the button actions.
 
 ## Install
 
@@ -19,7 +19,7 @@ It talks to your PC over Wi-Fi, so it can sit anywhere with USB-C power; plugged
 
 **4. Pair.** Desk Buddy shows a six-digit code; type it into the window the tray app opens. Done: stats, music and app buttons appear.
 
-**Settings** (double-click the tray icon): app buttons (up to six), your Moonraker address and optional API key, Bambu Lab sign-in (your password is never stored), brightness and dimming, and updates. **Check for Updates** on the Board tab updates both the app and, over Wi-Fi, the board's firmware.
+**Settings** (double-click the tray icon): app buttons (up to six), your Moonraker address and optional API key, Bambu Lab sign-in (your password is never stored), brightness and dimming, and updates. **Check for Updates** on the Board tab updates both the app and the board's firmware (over USB or Wi-Fi).
 
 If the app can't find the board (some routers and firewalls block `desk-buddy.local`), enter the address Desk Buddy shows when you press and hold its side rail into Settings › Board › Address.
 

@@ -10,7 +10,11 @@ breaking changes.
 | Transport | Address | Framing |
 |---|---|---|
 | Wi-Fi | `ws://desk-buddy.local:81/ws` (mDNS service `_deskbuddy._tcp`, TXT `v=1`) | WebSocket text frames (JSON) and binary frames |
-| USB serial | CH340, 921600 baud | One JSON object per line (`\n`). Binary frames are not carried over serial |
+| USB serial | CH340, 921600 baud | One JSON object per line (`\n`). Binary frames travel as base64 chunks (see below) |
+
+The companion prefers USB when the board's CH340 port is present and the board
+answers on it, and falls back to Wi-Fi otherwise. While on Wi-Fi it moves to
+USB once each time the cable is plugged in.
 
 The board accepts one authenticated client at a time. A second client gets
 `{"t":"error","code":"busy"}` and is closed.
@@ -145,11 +149,27 @@ stores for it (an empty string clears a field). Stored in NVS.
 ```json
 {"t":"config",
  "moonraker":{"url":"http://printer.local:7125","key":""},
- "bambu":{"token":"<access token>","uid":"123456789","serial":"<printer serial>","region":"us"},
  "display":{"brightness":200,"idle_dim_s":120}}
 ```
 
-`region` is `us` or `cn`. `brightness` 0–255, `idle_dim_s` 0 = never dim.
+`brightness` 0–255, `idle_dim_s` 0 = never dim. Bambu Lab sign-in details
+never reach the board: the companion talks to Bambu's cloud and sends only
+the printer status (below).
+
+### bambu (on connect and on change)
+
+```json
+{"t":"bambu","phase":"printing","file":"Cable clip v2","pct":42,"remain_min":73,
+ "layer":57,"layers":210,"nozzle":219.94,"nozzle_target":220,"bed":64.97,
+ "bed_target":65,"color":"#00AE42","error":"HMS 0700_8000_0002_0001",
+ "token_expired":false}
+```
+
+`phase` is one of `not_set_up`, `offline`, `idle`, `preparing`, `printing`,
+`paused`, `finished`, `failed`; a missing phase means `not_set_up` and an
+unknown one `idle`. `color` is the active spool colour and is left out when
+there is no spool. `token_expired` asks the user to sign in again in the
+companion. When the session ends the board shows the printer as offline.
 
 ### ota_begin / ota_end
 
@@ -164,7 +184,8 @@ companion sends the next chunk only after that reply (one chunk in flight).
 After `ota_end` the board replies `{"t":"ota_done"}` and reboots about 0.5 s
 later, or `{"t":"error","code":"bad_message"}` if a chunk is out of order or
 the size or SHA-256 does not match (the old firmware keeps running). Updates
-run over Wi-Fi only. A session that drops mid-update aborts it.
+run over either transport. A session that drops mid-update aborts it. Over USB
+the link survives the reboot; the board's fresh `hello` is the sign it is back.
 
 ## Board → companion
 
@@ -196,7 +217,7 @@ runs a command sent by the board.
 {"t":"error","code":"try_later"}
 ```
 
-## Binary frames (WebSocket only)
+## Binary frames
 
 | Offset | Size | Field |
 |---|---|---|
@@ -211,3 +232,28 @@ runs a command sent by the board.
   arrive in order.
 
 Frames with another kind or shorter than 5 bytes are dropped.
+
+### Binary frames over USB
+
+Over serial each binary frame is split into chunks of at most 2048 bytes and
+sent as base64 (standard alphabet, with padding) in JSON lines, with the
+fields in exactly this order:
+
+```json
+{"t":"bin","off":0,"len":18437,"d":"AQID..."}
+```
+
+`off` is the chunk's byte offset in the frame and `len` the whole frame's
+length. The board answers each chunk with
+
+```json
+{"t":"bin_ok","off":2048}
+```
+
+(`off` = bytes received so far) and the companion sends the next chunk only
+after that, so the board's 4 KB receive buffer cannot overflow. With no answer
+in 2 s the companion sends the same chunk again (up to three times); the board
+acks a repeat of its last chunk without storing it twice. A chunk out of order
+or past `len` gets `{"t":"error","code":"bad_message"}` and drops the partial
+frame. When the frame is complete the board acks the last chunk and then
+handles the frame as if it had arrived over Wi-Fi.

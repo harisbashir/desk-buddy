@@ -110,13 +110,14 @@ void create(lv_obj_t* body) {
 
   // Home All · X · Y · Z
   lv_obj_t* home = sv_row(body);
-  lv_obj_t* all = sv_button(home, ICON_HOME, "Home All", theme::control(), on_home, const_cast<char*>(""));
+  lv_obj_t* all = sv_button(home, nullptr, "Home All", theme::control(), on_home, const_cast<char*>(""));
   lv_obj_set_flex_grow(all, 1);
+  lv_obj_set_style_pad_hor(all, 6, 0);
   static const char* kAxes[] = {"X", "Y", "Z"};
   for (const char* a : kAxes) {
     lv_obj_t* b = sv_button(home, nullptr, a, theme::control(), on_home, const_cast<char*>(a));
     lv_obj_set_style_pad_hor(b, 0, 0);
-    lv_obj_set_width(b, kCell + 4);
+    lv_obj_set_width(b, kCell);
   }
   g_jog_parts[0] = home;
 

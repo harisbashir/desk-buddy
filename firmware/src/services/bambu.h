@@ -1,11 +1,10 @@
 #pragma once
-// Bambu A1 mini status from Bambu's cloud MQTT broker (TLS, read-only).
-// esp-mqtt runs its own task; reports are merged there under a lock and
-// published on Topic::Bambu from bambu_loop(), on the UI task.
+// Bambu A1 mini status, relayed by the PC app (which holds the cloud session).
+// Every call runs on the UI task.
 #include "bambu_model.h"
 
-void bambu_begin();
-void bambu_loop();
-// Call after the token, uid, serial or region in settings changed.
-void bambu_reconfigure();
+// Stores a "bambu" message from the PC app and publishes it on Topic::Bambu.
+void bambu_set(const BambuState& st);
+// The PC app went away: show the printer as unknown until it reports again.
+void bambu_link_lost();
 const BambuState& bambu_state();

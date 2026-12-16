@@ -155,6 +155,11 @@ public sealed class BoardConnection
         switch (msg)
         {
             case HelloMessage h:
+                // A hello mid-session means the board restarted under a link that stayed up (USB):
+                // report a reconnect so listeners resend state and an update sees the reboot. Stay
+                // authenticated meanwhile, so an "unauthorized" for a line sent during the restart
+                // isn't taken as a forgotten key.
+                if (_authed) SetStatus(ConnectionStatus.Connecting);
                 _boardNonce = h.Nonce;
                 BoardFirmware = h.Fw;
                 await SendRawAsync(Codec.Encode(new ClientHello(ClientName, Version))).ConfigureAwait(false);

@@ -11,9 +11,9 @@ namespace {
 CydDisplay g_tft;
 PanelOptions g_opts{false, false};
 
-constexpr int kBufLines = 24;
+constexpr int kBufLines = 16;
+constexpr size_t kExtraPool = 24 * 1024;
 lv_color_t* g_buf1 = nullptr;
-lv_color_t* g_buf2 = nullptr;
 
 void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
   const int32_t w = lv_area_get_width(area);
@@ -69,11 +69,19 @@ void display_begin() {
 
   const size_t buf_px = DB_SCREEN_W * kBufLines;
   g_buf1 = static_cast<lv_color_t*>(heap_caps_malloc(buf_px * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-  g_buf2 = static_cast<lv_color_t*>(heap_caps_malloc(buf_px * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+
+  // The static pool is capped by the DRAM .bss region, so add a second pool
+  // from the heap. Pages are kept once built; without this the pool runs
+  // out after visiting every page and opening the printer view.
+  if (void* extra = heap_caps_malloc(kExtraPool, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)) {
+    lv_mem_add_pool(extra, kExtraPool);
+  }
 
   lv_display_t* disp = lv_display_create(DB_SCREEN_W, DB_SCREEN_H);
   lv_display_set_flush_cb(disp, flush_cb);
-  lv_display_set_buffers(disp, g_buf1, g_buf2, buf_px * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  // One buffer: flush_cb is synchronous, so a second buffer would never be
+  // filled while the first is sent. The saved RAM goes to the LVGL pool.
+  lv_display_set_buffers(disp, g_buf1, nullptr, buf_px * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
 
   lv_indev_t* indev = lv_indev_create();
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);

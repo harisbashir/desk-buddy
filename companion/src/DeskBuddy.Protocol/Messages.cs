@@ -23,11 +23,16 @@ public sealed record AppSlot(byte Slot, string Name, uint IconId);
 
 public sealed record AppsMessage(IReadOnlyList<AppSlot> Apps);
 
-/// <summary>Region is "global" or "china" in the companion; sent as "us" / "cn".</summary>
-public sealed record BambuConfig(string Token, string Uid, string Serial, string Region);
+public sealed record BoardConfig(string? MoonrakerUrl, string? MoonrakerKey, byte? Brightness, ushort? IdleDimS);
 
-public sealed record BoardConfig(string? MoonrakerUrl, string? MoonrakerKey, BambuConfig? Bambu,
-    byte? Brightness, ushort? IdleDimS);
+public enum BambuPhase { NotSetUp, Offline, Idle, Preparing, Printing, Paused, Finished, Failed }
+
+/// <summary>The Bambu printer as the board shows it. Color is 0xFFRRGGBB of the loaded spool, 0 for none.</summary>
+public sealed record BambuStatus(BambuPhase Phase, string File, int Pct, int RemainMin, int Layer, int Layers,
+    float Nozzle, float NozzleTarget, float Bed, float BedTarget, uint Color, string Error, bool TokenExpired)
+{
+    public static readonly BambuStatus NotSetUp = new(BambuPhase.NotSetUp, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, "", false);
+}
 
 public sealed record ClientHello(string Client, string Ver);
 public sealed record AuthRequest(string Mac);

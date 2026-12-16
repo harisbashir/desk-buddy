@@ -42,16 +42,21 @@ void on_macros(const char* const* names, size_t n) {
     g_status = sv_label(g_grid, &db_font_body, theme::secondary(), "No macros to show.");
     return;
   }
+  lv_obj_update_layout(g_grid);
   for (int i = 0; i < g_count; ++i) {
     char label[40];
     macro_label(g_names[i], "", label, sizeof label);
     lv_obj_t* b = sv_button(g_grid, nullptr, label, theme::control(), on_macro,
                             reinterpret_cast<void*>(static_cast<intptr_t>(i)));
-    lv_obj_set_width(b, 120);
+    // Two per row; long names wrap to two lines and end in "…" past that.
+    lv_obj_set_size(b, (lv_obj_get_content_width(g_grid) - theme::kGap) / 2, 52);
+    lv_obj_set_style_pad_hor(b, 6, 0);
     lv_obj_t* l = lv_obj_get_child(b, 0);
-    lv_obj_set_width(l, 100);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(l, &db_font_body, 0);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_max_height(l, 2 * lv_font_get_line_height(&db_font_body), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   }
 }
 

@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
 using DeskBuddy.Core;
 using DeskBuddy.Protocol;
 using Microsoft.Win32;
@@ -10,7 +12,9 @@ namespace DeskBuddy.Companion.Windows;
 
 /// <summary>
 /// Finds a 48×48 icon for a launcher entry: the entry's own IconPath, else the site's favicon for web
-/// links, else the icon of the exe (or of the program registered for the URI scheme).
+/// links, else the icon of the exe (or of the program registered for the URI scheme). Store (MSIX) apps
+/// such as Spotify and WhatsApp register their schemes through an app ID rather than an exe, and their
+/// exes sit in the locked WindowsApps folder, so those icons come from the shell instead.
 /// </summary>
 public sealed class IconExtractor
 {
@@ -28,9 +32,10 @@ public sealed class IconExtractor
         {
             if (ProcessLauncher.IsWeb(scheme))
                 return Favicon(app.Target) ?? FromExe(HandlerExe(BrowserProgId(scheme)));
-            return FromExe(HandlerExe(scheme));
+            return FromExe(HandlerExe(scheme)) ?? FromExe(AssocQuery(scheme, AssocStrExecutable))
+                ?? ShellIcon(AssocQuery(scheme, AssocStrAppId) is { } aumid ? @"shell:AppsFolder\" + aumid : null);
         }
-        return FromExe(app.Target);
+        return FromExe(app.Target) ?? ShellIcon(Path.IsPathRooted(app.Target) ? app.Target : null);
     }
 
     /// <summary>The site's own /favicon.ico; asks only the site the link points to.</summary>
@@ -121,6 +126,96 @@ public sealed class IconExtractor
         }
         var exe = cmd.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
         return exe > 0 ? cmd[..(exe + 4)] : cmd.Split(' ')[0];
+    }
+
+    const int AssocfIsProtocol = 0x1000, AssocStrExecutable = 2, AssocStrAppId = 21;
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryString(int flags, int str, string assoc, string? extra, StringBuilder? output, ref uint length);
+
+    /// <summary>What Windows itself would use for the scheme: the handler's exe, or a Store app's AppUserModelID.</summary>
+    static string? AssocQuery(string scheme, int what)
+    {
+        try
+        {
+            uint len = 1024;
+            var sb = new StringBuilder((int)len);
+            if (AssocQueryString(AssocfIsProtocol, what, scheme, null, sb, ref len) != 0) return null;
+            var s = sb.ToString();
+            return string.IsNullOrWhiteSpace(s) ? null : s;
+        }
+        catch (Exception) { return null; }
+    }
+
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemImageFactory
+    {
+        [PreserveSig] int GetImage(NativeSize size, int flags, out IntPtr bitmap);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeSize { public int Cx, Cy; }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr bindCtx, [In] ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BitmapInfoHeader
+    {
+        public int Size, Width, Height;
+        public short Planes, BitCount;
+        public int Compression, SizeImage, XPelsPerMeter, YPelsPerMeter, ClrUsed, ClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeBitmap { public int Type, Width, Height, WidthBytes; public short Planes, BitsPixel; public IntPtr Bits; }
+
+    [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, out NativeBitmap bm);
+    [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BitmapInfoHeader info, uint usage);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+
+    /// <summary>The icon Explorer shows for a parsing name (a file path or shell:AppsFolder\&lt;AUMID&gt;), alpha kept.</summary>
+    static byte[]? ShellIcon(string? parsingName)
+    {
+        if (string.IsNullOrWhiteSpace(parsingName)) return null;
+        IntPtr hbmp = IntPtr.Zero;
+        try
+        {
+            var iid = typeof(IShellItemImageFactory).GUID;
+            SHCreateItemFromParsingName(parsingName, IntPtr.Zero, ref iid, out var factory);
+            const int IconOnly = 0x4;
+            if (factory.GetImage(new NativeSize { Cx = Side, Cy = Side }, IconOnly, out hbmp) != 0 || hbmp == IntPtr.Zero)
+                return null;
+            if (GetObject(hbmp, Marshal.SizeOf<NativeBitmap>(), out var bm) == 0 || bm.Width <= 0 || bm.Height <= 0) return null;
+            var info = new BitmapInfoHeader
+            {
+                Size = Marshal.SizeOf<BitmapInfoHeader>(), Width = bm.Width, Height = -bm.Height,  // top-down
+                Planes = 1, BitCount = 32,
+            };
+            var bits = new byte[bm.Width * bm.Height * 4];
+            var dc = GetDC(IntPtr.Zero);
+            try
+            {
+                if (GetDIBits(dc, hbmp, 0, (uint)bm.Height, bits, ref info, 0) == 0) return null;
+            }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
+            // Shell bitmaps carry premultiplied alpha; an all-zero alpha channel means the image is opaque.
+            bool hasAlpha = false;
+            for (int i = 3; i < bits.Length; i += 4) if (bits[i] != 0) { hasAlpha = true; break; }
+            if (!hasAlpha) for (int i = 3; i < bits.Length; i += 4) bits[i] = 255;
+            var handle = GCHandle.Alloc(bits, GCHandleType.Pinned);
+            try
+            {
+                using var img = new Bitmap(bm.Width, bm.Height, bm.Width * 4, PixelFormat.Format32bppPArgb, handle.AddrOfPinnedObject());
+                return Render(img);
+            }
+            finally { handle.Free(); }
+        }
+        catch (Exception) { return null; }
+        finally { if (hbmp != IntPtr.Zero) DeleteObject(hbmp); }
     }
 
     /// <summary>Draws the image into 48×48 (aspect kept, centred) and returns RGBA bytes.</summary>

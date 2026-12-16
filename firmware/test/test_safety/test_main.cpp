@@ -127,6 +127,8 @@ void test_macro_label() {
   TEST_ASSERT_EQUAL_STRING("TPU", out);
   macro_label("LOAD_FILAMENT", nullptr, out, 8);
   TEST_ASSERT_EQUAL_STRING("Load Fi", out);
+  macro_label("SET_PAUSE_NEXT_LAYER", "", out, sizeof out);  // empty prefix strips nothing
+  TEST_ASSERT_EQUAL_STRING("Set Pause Next Layer", out);
 }
 
 int main() {
