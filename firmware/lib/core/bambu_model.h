@@ -21,6 +21,11 @@ struct BambuState {
   uint32_t external_rgb;
 };
 
+// The cloud link needs the 16 KB report buffer, the MQTT task and a TLS session (~70 KB of
+// 8-bit heap in all). Below that it starves Wi-Fi, mDNS and the companion link, so it stays off.
+constexpr size_t kBambuMinHeap = 72 * 1024;
+inline bool bambu_heap_ok(size_t free_8bit) { return free_8bit >= kBambuMinHeap; }
+
 void bambu_reset(BambuState& st);  // NotSetUp, everything cleared
 // Merges a device/<serial>/report message. Only fields present change;
 // anything outside "print" and malformed input are ignored.

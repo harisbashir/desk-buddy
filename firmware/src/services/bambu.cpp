@@ -19,6 +19,7 @@ constexpr uint32_t kAnswerMs = 30000;       // pushall unanswered this long: pri
 
 esp_mqtt_client_handle_t g_client = nullptr;
 char* g_buf = nullptr;  // kMsgBuf, allocated only while a Bambu account is set up
+bool g_heap_warned = false;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Shared with the MQTT task (under g_mux).
@@ -156,6 +157,7 @@ void bambu_reconfigure() {
   g_retry_ms = kRetryMinMs;
   g_retry_at = 0;
   g_pushall_at = 0;
+  g_heap_warned = false;
   if (!configured() && g_buf) {  // the heap is tight: hold the buffer only while signed in
     free(g_buf);
     g_buf = nullptr;
@@ -169,7 +171,15 @@ void bambu_reconfigure() {
 
 void bambu_loop() {
   const uint32_t now = millis();
-  if (configured() && !g_buf) g_buf = static_cast<char*>(malloc(kMsgBuf));
+  if (configured() && !g_buf) {
+    const size_t free8 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    if (bambu_heap_ok(free8)) {
+      g_buf = static_cast<char*>(malloc(kMsgBuf));
+    } else if (!g_heap_warned) {
+      g_heap_warned = true;
+      log_w("bambu: not started, %u bytes free (needs %u)", (unsigned)free8, (unsigned)kBambuMinHeap);
+    }
+  }
   if (configured() && g_buf) {
     if (g_auth_failed) {
       // Token rejected: say so and wait for the companion to push a new one.

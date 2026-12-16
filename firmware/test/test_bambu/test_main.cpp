@@ -161,6 +161,15 @@ void test_limiter_wrap() {
   TEST_ASSERT_TRUE(l.allow(0xFFFFF000u + 300000u));      // wraps to a small value
 }
 
+
+// Measured on the CYD with Moonraker and the companion running: ~31 KB of 8-bit heap left,
+// and starting MQTT+TLS there left 28 bytes, so mDNS and pairing failed.
+void test_heap_gate_refuses_when_tight() {
+  TEST_ASSERT_FALSE(bambu_heap_ok(31 * 1024));
+  TEST_ASSERT_FALSE(bambu_heap_ok(kBambuMinHeap - 1));
+  TEST_ASSERT_TRUE(bambu_heap_ok(kBambuMinHeap));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_merge_pushall_printing);
@@ -174,5 +183,6 @@ int main() {
   RUN_TEST(test_long_name_truncated);
   RUN_TEST(test_limiter_first_true_then_300s);
   RUN_TEST(test_limiter_wrap);
+  RUN_TEST(test_heap_gate_refuses_when_tight);
   return UNITY_END();
 }
