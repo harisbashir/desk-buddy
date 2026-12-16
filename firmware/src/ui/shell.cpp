@@ -1,0 +1,221 @@
+#include "ui/shell.h"
+
+#include <cstring>
+
+#include "board_pins.h"
+#include "page_registry.h"
+#include "ui/theme.h"
+#include "ui/widgets/ring_gauge.h"
+
+namespace {
+constexpr int kMaxPushed = 4;
+constexpr int kPillArea = 52;
+
+lv_obj_t* g_rail = nullptr;
+lv_obj_t* g_items = nullptr;
+lv_obj_t* g_pill = nullptr;
+lv_obj_t* g_pill_ring = nullptr;
+lv_obj_t* g_pill_label = nullptr;
+lv_obj_t* g_content = nullptr;
+lv_obj_t* g_pages[kRegistryMaxPages] = {};
+lv_obj_t* g_buttons[kRegistryMaxPages] = {};
+lv_obj_t* g_stack[kMaxPushed] = {};
+int g_stack_size = 0;
+int g_current = -1;
+
+void encode_utf8(uint32_t cp, char out[5]) {
+  if (cp < 0x80) {
+    out[0] = static_cast<char>(cp);
+    out[1] = 0;
+  } else if (cp < 0x800) {
+    out[0] = static_cast<char>(0xC0 | (cp >> 6));
+    out[1] = static_cast<char>(0x80 | (cp & 0x3F));
+    out[2] = 0;
+  } else {
+    out[0] = static_cast<char>(0xE0 | (cp >> 12));
+    out[1] = static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out[2] = static_cast<char>(0x80 | (cp & 0x3F));
+    out[3] = 0;
+  }
+}
+
+void style_item(int i, bool selected) {
+  lv_obj_t* btn = g_buttons[i];
+  lv_obj_t* icon = lv_obj_get_child(btn, 0);
+  lv_obj_t* label = lv_obj_get_child(btn, 1);
+  const lv_color_t c = selected ? theme::accent() : theme::secondary();
+  lv_obj_set_style_bg_opa(icon, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_text_color(icon, selected ? theme::label() : theme::secondary(), 0);
+  lv_obj_set_style_text_color(label, c, 0);
+}
+
+void clear_stack() {
+  while (g_stack_size > 0) shell_pop();
+}
+
+void show_index(int index) {
+  if (index < 0 || index >= static_cast<int>(registry_count())) return;
+  clear_stack();
+  if (index == g_current) return;
+  if (g_current >= 0) {
+    const PageInfo& old = registry_at(g_current);
+    lv_obj_add_flag(g_pages[g_current], LV_OBJ_FLAG_HIDDEN);
+    style_item(g_current, false);
+    if (old.on_hide) old.on_hide();
+  }
+  const PageInfo& page = registry_at(index);
+  if (g_pages[index] == nullptr) {
+    lv_obj_t* box = lv_obj_create(g_content);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, LV_PCT(100), LV_PCT(100));
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    g_pages[index] = box;
+    if (page.create) page.create(box);
+  }
+  lv_obj_remove_flag(g_pages[index], LV_OBJ_FLAG_HIDDEN);
+  style_item(index, true);
+  g_current = index;
+  if (page.on_show) page.on_show();
+}
+
+void on_item_clicked(lv_event_t* e) {
+  show_index(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e))));
+}
+
+void on_gesture(lv_event_t*) {
+  if (g_stack_size > 0) return;  // pushed views own their gestures
+  const lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
+  const int n = static_cast<int>(registry_count());
+  if (dir == LV_DIR_LEFT && g_current + 1 < n) show_index(g_current + 1);
+  if (dir == LV_DIR_RIGHT && g_current > 0) show_index(g_current - 1);
+}
+
+void on_pill_clicked(lv_event_t*) { shell_show_page("printers"); }
+
+lv_obj_t* make_item(lv_obj_t* parent, const PageInfo& page, int index, int height) {
+  lv_obj_t* btn = lv_obj_create(parent);
+  lv_obj_remove_style_all(btn);
+  lv_obj_set_size(btn, theme::kRailWidth, height);
+  lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(btn, 2, 0);
+  lv_obj_add_event_cb(btn, on_item_clicked, LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(index)));
+
+  char glyph[5];
+  encode_utf8(page.icon, glyph);
+  lv_obj_t* icon = lv_label_create(btn);
+  lv_label_set_text(icon, glyph);
+  lv_obj_set_style_text_font(icon, &db_icons_20, 0);
+  lv_obj_set_style_bg_color(icon, theme::accent(), 0);
+  lv_obj_set_style_radius(icon, 8, 0);
+  lv_obj_set_style_pad_hor(icon, 8, 0);
+  lv_obj_set_style_pad_ver(icon, 3, 0);
+
+  lv_obj_t* label = lv_label_create(btn);
+  lv_label_set_text(label, page.title);
+  lv_obj_set_style_text_font(label, &db_font_caption, 0);
+  return btn;
+}
+
+void layout_items() {
+  const bool pill = !lv_obj_has_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_height(g_items, DB_SCREEN_H - (pill ? kPillArea : 0));
+}
+}  // namespace
+
+void shell_create() {
+  lv_obj_t* scr = lv_screen_active();
+  lv_obj_clean(scr);
+  lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(scr, theme::bg(), 0);
+
+  g_rail = lv_obj_create(scr);
+  lv_obj_remove_style_all(g_rail);
+  lv_obj_set_size(g_rail, theme::kRailWidth, DB_SCREEN_H);
+  lv_obj_set_pos(g_rail, 0, 0);
+  lv_obj_remove_flag(g_rail, LV_OBJ_FLAG_SCROLLABLE);
+
+  const size_t n = registry_count();
+  const int item_h = n <= 4 ? 60 : 48;
+  g_items = lv_obj_create(g_rail);
+  lv_obj_remove_style_all(g_items);
+  lv_obj_set_size(g_items, theme::kRailWidth, DB_SCREEN_H);
+  lv_obj_set_flex_flow(g_items, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scroll_dir(g_items, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(g_items, LV_SCROLLBAR_MODE_OFF);
+  for (size_t i = 0; i < n && i < kRegistryMaxPages; ++i) {
+    g_buttons[i] = make_item(g_items, registry_at(i), static_cast<int>(i), item_h);
+    style_item(static_cast<int>(i), false);
+  }
+
+  g_pill = lv_obj_create(g_rail);
+  lv_obj_remove_style_all(g_pill);
+  lv_obj_set_size(g_pill, theme::kRailWidth, kPillArea);
+  lv_obj_align(g_pill, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_add_flag(g_pill, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_remove_flag(g_pill, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(g_pill, on_pill_clicked, LV_EVENT_CLICKED, nullptr);
+  g_pill_ring = ring_gauge_create(g_pill, 42);
+  lv_obj_center(g_pill_ring);
+  g_pill_label = lv_label_create(g_pill);
+  lv_obj_set_style_text_font(g_pill_label, &db_font_caption, 0);
+  lv_obj_set_style_text_color(g_pill_label, theme::label(), 0);
+  lv_obj_center(g_pill_label);
+
+  g_content = lv_obj_create(scr);
+  lv_obj_remove_style_all(g_content);
+  lv_obj_set_size(g_content, theme::kContentWidth, DB_SCREEN_H);
+  lv_obj_set_pos(g_content, theme::kRailWidth, 0);
+  lv_obj_remove_flag(g_content, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(g_content, on_gesture, LV_EVENT_GESTURE, nullptr);
+
+  g_current = -1;
+  g_stack_size = 0;
+  if (n > 0) show_index(0);
+}
+
+void shell_show_page(const char* id) {
+  for (size_t i = 0; i < registry_count(); ++i) {
+    if (strcmp(registry_at(i).id, id) == 0) {
+      show_index(static_cast<int>(i));
+      return;
+    }
+  }
+}
+
+lv_obj_t* shell_content() { return g_content; }
+
+void shell_push(lv_obj_t* view) {
+  if (g_stack_size >= kMaxPushed) {
+    lv_obj_delete(view);
+    return;
+  }
+  lv_obj_set_parent(view, g_content);
+  lv_obj_set_size(view, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_pos(view, 0, 0);
+  if (g_stack_size > 0) lv_obj_add_flag(g_stack[g_stack_size - 1], LV_OBJ_FLAG_HIDDEN);
+  else if (g_current >= 0) lv_obj_add_flag(g_pages[g_current], LV_OBJ_FLAG_HIDDEN);
+  g_stack[g_stack_size++] = view;
+}
+
+void shell_pop() {
+  if (g_stack_size == 0) return;
+  lv_obj_delete(g_stack[--g_stack_size]);
+  if (g_stack_size > 0) lv_obj_remove_flag(g_stack[g_stack_size - 1], LV_OBJ_FLAG_HIDDEN);
+  else if (g_current >= 0) lv_obj_remove_flag(g_pages[g_current], LV_OBJ_FLAG_HIDDEN);
+}
+
+void shell_set_print_pill(bool visible, int percent, lv_color_t color) {
+  if (g_pill == nullptr) return;
+  if (visible) {
+    lv_obj_remove_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
+    ring_gauge_set(g_pill_ring, percent, color);
+    lv_label_set_text_fmt(g_pill_label, "%d%%", percent < 0 ? 0 : (percent > 100 ? 100 : percent));
+  } else {
+    lv_obj_add_flag(g_pill, LV_OBJ_FLAG_HIDDEN);
+  }
+  layout_items();
+}
