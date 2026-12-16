@@ -177,6 +177,13 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void Encode_Env_WritesWeatherAge()
+    {
+        var root = Parse(Codec.Encode(new EnvMessage(100, 0, true, new Weather(1f, 2f, 0f, "clear", true, "X"), 900)));
+        Assert.Equal(900, root.GetProperty("wx").GetProperty("age").GetInt32());
+    }
+
+    [Fact]
     public void Encode_Env_OmitsWeatherWhenNone()
     {
         var root = Parse(Codec.Encode(new EnvMessage(100, 3600, true, null)));

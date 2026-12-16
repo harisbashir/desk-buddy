@@ -45,7 +45,9 @@ void env_set(const EnvMsg& msg) {
     g_env.lo = msg.lo;
     g_env.kind = msg.kind;
     g_env.day = msg.day;
-    g_env.wx_ms = millis();
+    // Back-date by the PC's fetch age: the PC resends its last forecast even when fetches fail.
+    const uint32_t age_s = msg.wx_age_s < kWeatherStaleMs / 1000 ? msg.wx_age_s : kWeatherStaleMs / 1000;
+    g_env.wx_ms = millis() - age_s * 1000;
   }
   bus_publish(Topic::Env, &g_env);
 }

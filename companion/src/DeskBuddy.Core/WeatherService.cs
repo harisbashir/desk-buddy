@@ -11,6 +11,8 @@ public interface IWeatherSource
     event Action? Changed;
     /// <summary>Null when no city is set or it couldn't be found.</summary>
     Weather? Current { get; }
+    /// <summary>When <see cref="Current"/> was last fetched successfully; null before the first fetch.</summary>
+    DateTimeOffset? FetchedAt { get; }
 }
 
 /// <summary>
@@ -39,6 +41,7 @@ public sealed class WeatherService : IWeatherSource
 
     public event Action? Changed;
     public Weather? Current { get; private set; }
+    public DateTimeOffset? FetchedAt { get; private set; }
 
     /// <summary>Call after the city or units change: looks the city up again and refreshes now.</summary>
     public void Reconfigure()
@@ -87,6 +90,7 @@ public sealed class WeatherService : IWeatherSource
                 _geo = g = (city, found.Value.Lat, found.Value.Lon, found.Value.Place);
             }
             var wx = await ForecastAsync(g.Lat, g.Lon, g.Place, timeout.Token).ConfigureAwait(false);
+            FetchedAt = _time.GetUtcNow();
             Publish(wx);
             return true;
         }

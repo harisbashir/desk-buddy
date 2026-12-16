@@ -130,6 +130,24 @@ public class WeatherServiceTests
     }
 
     [Fact]
+    public async Task FetchedAt_IsTheLastSuccessfulFetch()
+    {
+        bool fail = false;
+        var h = new Handler(r => fail ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                                      : Json(r.RequestUri!.Host == GeoHost ? Geo : Forecast));
+        var time = new FakeTimeProvider();
+        var svc = new WeatherService(new HttpClient(h), new Config { City = "London" }, time);
+        Assert.Null(svc.FetchedAt);
+        await svc.RefreshAsync(CancellationToken.None);
+        var first = time.GetUtcNow();
+        Assert.Equal(first, svc.FetchedAt);
+        time.Advance(TimeSpan.FromMinutes(30));
+        fail = true;
+        await svc.RefreshAsync(CancellationToken.None);
+        Assert.Equal(first, svc.FetchedAt);
+    }
+
+    [Fact]
     public async Task Reconfigure_NewCity_ClearsAndRefetches()
     {
         var h = Ok();

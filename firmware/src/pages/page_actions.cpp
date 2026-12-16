@@ -49,7 +49,8 @@ uint8_t g_media_volume = 0;
 bool g_have_volume = false;
 int32_t g_vol_pending = -1;
 uint32_t g_vol_changed_ms = 0;
-bool g_pc_live = false;
+bool g_vol_stale = false;  // a volume update arrived during the hold and is not shown yet
+bool g_pc_live = false;    // PC controls usable: connected, and the PC app sends its control state
 
 lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* text = "") {
   lv_obj_t* l = lv_label_create(parent);
@@ -92,6 +93,7 @@ void render_volume() {
   lv_obj_set_style_text_color(g_vol_pct, fade(theme::secondary(), on), 0);
   const bool holding = lv_obj_has_state(g_volume, LV_STATE_PRESSED) || g_vol_pending >= 0 ||
                        millis() - g_vol_changed_ms < kVolumeHoldMs;
+  g_vol_stale = holding;
   if (!holding) {
     if (g_have_volume) {
       lv_slider_set_value(g_volume, g_media_volume, LV_ANIM_OFF);
@@ -110,7 +112,7 @@ void on_volume(lv_event_t*) {
 
 bool require_pc() {
   if (g_pc_live) return true;
-  banner_show("PC not connected", theme::control(), 2000);
+  banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
   return false;
 }
 
@@ -152,7 +154,7 @@ void render_tiles() {
 
   const char* wake_status = "";
   bool wake_ok = false;
-  if (on) wake_status = "PC is on";
+  if (pc_presence_connected()) wake_status = "PC is on";
   else if (!settings().has_wol_mac) wake_status = "Not set up";
   else if (!pc_ctl_can_wake()) wake_status = "Needs Wi-Fi";
   else wake_ok = true;
@@ -164,7 +166,7 @@ void on_sleep_confirm(void*) { send(pc_action_cmd(PcAction::Sleep)); }
 void on_tile(lv_event_t* e) {
   const Tile t = static_cast<Tile>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
   if (t == kWake) {
-    if (g_pc_live) return;
+    if (pc_presence_connected()) return;
     if (!pc_ctl_can_wake()) {
       banner_show(settings().has_wol_mac ? "Wake PC needs Wi-Fi" : "Connect the PC once first", theme::control(), 2500);
       return;
@@ -204,8 +206,10 @@ void make_tile(Tile t, int col, int y, const char* name) {
 
 // ---- wiring --------------------------------------------------------------------
 
+bool pc_controls_live() { return pc_presence_connected() && pc_ctl_known(); }
+
 void refresh_presence() {
-  const bool live = pc_presence_status(millis()) == PcStatus::Live;
+  const bool live = pc_controls_live();
   if (live == g_pc_live) return;
   g_pc_live = live;
   render_volume();
@@ -225,6 +229,7 @@ void tick(lv_timer_t*) {
     last_slow = now;
     refresh_presence();
     render_tiles();  // Wi-Fi state has no topic subscription here; cheap to redo
+    if (g_vol_stale) render_volume();  // show a PC volume change that came in during the hold
   }
 }
 
@@ -234,6 +239,8 @@ void on_media(Topic, const void* p, void*) {
   render_volume();
 }
 void on_pcctl(Topic, const void*, void*) {
+  if (!g_root) return;
+  g_pc_live = pc_controls_live();
   render_volume();
   render_tiles();
 }
@@ -289,7 +296,7 @@ void create(void* parent) {
   make_tile(kSleep, 1, kRow2, "Sleep");
   make_tile(kWake, 2, kRow2, "Wake PC");
 
-  g_pc_live = pc_presence_status(millis()) == PcStatus::Live;
+  g_pc_live = pc_controls_live();
   render_volume();
   render_tiles();
   lv_timer_create(tick, 50, nullptr);
@@ -302,6 +309,5 @@ void page_actions_register() {
   bus_subscribe(Topic::Media, on_media, nullptr);
   bus_subscribe(Topic::PcCtl, on_pcctl, nullptr);
   bus_subscribe(Topic::Link, on_presence, nullptr);
-  bus_subscribe(Topic::PcStats, on_presence, nullptr);
   registry_add(PageInfo{"actions", "Actions", 0xE1B4 /* zap */, 40, create, nullptr, nullptr});
 }

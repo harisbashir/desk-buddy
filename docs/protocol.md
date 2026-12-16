@@ -175,7 +175,7 @@ companion. When the session ends the board shows the printer as offline.
 
 ```json
 {"t":"env","now":1797436800,"utc_offset_s":-18000,"h24":false,
- "wx":{"temp":7.4,"hi":9,"lo":-2.5,"kind":"rain","day":false,"place":"Springfield"}}
+ "wx":{"temp":7.4,"hi":9,"lo":-2.5,"kind":"rain","day":false,"place":"Springfield","age":120}}
 ```
 
 `now` is unix time and `utc_offset_s` the PC's current offset from UTC (an
@@ -184,7 +184,9 @@ defaults to `true`. The board keeps its clock from this, falling back to SNTP
 when it has internet but no companion. `wx` is left out when no city is set;
 `kind` is one of `clear`, `partly`, `cloudy`, `fog`, `drizzle`, `rain`, `snow`,
 `storm` (unknown means `cloudy`), `day` defaults to `true`, and temperatures
-are in the units picked in the companion. The companion gets the weather from
+are in the units picked in the companion. `age` is the seconds since the
+companion last fetched the weather (0 if missing); the board hides weather more
+than 2 h old, so a forecast that stopped refreshing expires. The companion gets the weather from
 Open-Meteo by the city name; nothing else leaves the PC.
 
 ### pcctl (on connect, on change, and when settings change)

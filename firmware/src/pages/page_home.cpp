@@ -71,7 +71,8 @@ Action g_acts[kHomeActions];
 Timer g_tmrs[kGoalTimers];
 PcStats g_pc{};
 bool g_have_pc = false;
-bool g_pc_live = false;
+bool g_pc_live = false;  // stats are streaming (gauges)
+bool g_pc_ctl = false;   // PC controls usable: connected and the PC app sends its control state
 int g_shown_minute = -1;
 bool g_shown_h24 = true;
 
@@ -350,7 +351,7 @@ void render_actions() {
     const ActionLook look = action_look(a.action, st);
     lv_label_set_text(a.icon, look.icon);
     // Faded colours, not style opacity: an opacity layer per button costs draw memory.
-    const auto fade = [](lv_color_t c) { return g_pc_live ? c : lv_color_mix(c, theme::card(), LV_OPA_40); };
+    const auto fade = [](lv_color_t c) { return g_pc_ctl ? c : lv_color_mix(c, theme::card(), LV_OPA_40); };
     lv_obj_set_style_text_color(a.icon, fade(look.color), 0);
     lv_label_set_text(a.text, look.text);
     lv_obj_set_style_text_color(a.text, fade(theme::secondary()), 0);
@@ -366,8 +367,8 @@ void on_sleep_confirm(void*) { send_action(PcAction::Sleep); }
 void on_action(lv_event_t* e) {
   const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
   const PcAction a = g_acts[i].action;
-  if (!g_pc_live) {
-    banner_show("PC not connected", theme::control(), 2000);
+  if (!g_pc_ctl) {
+    banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
     return;
   }
   if (a == PcAction::Sleep) {
@@ -429,12 +430,19 @@ void on_timer(lv_event_t* e) {
 
 // ---- wiring --------------------------------------------------------------------
 
+bool pc_controls_live() { return pc_presence_connected() && pc_ctl_known(); }
+
 void refresh_presence() {
   const bool live = pc_presence_status(millis()) == PcStatus::Live;
-  if (live == g_pc_live) return;
-  g_pc_live = live;
-  render_stats();
-  render_actions();
+  const bool ctl = pc_controls_live();
+  if (live != g_pc_live) {
+    g_pc_live = live;
+    render_stats();
+  }
+  if (ctl != g_pc_ctl) {
+    g_pc_ctl = ctl;
+    render_actions();
+  }
 }
 
 void tick(lv_timer_t*) {
@@ -455,7 +463,6 @@ void on_stats(Topic, const void* p, void*) {
   if (!g_root) return;
   g_pc_live = pc_presence_status(millis()) == PcStatus::Live;
   render_stats();
-  render_actions();
 }
 void on_link(Topic, const void*, void*) {
   if (g_root) refresh_presence();
@@ -466,7 +473,9 @@ void on_env(Topic, const void*, void*) {
   render_weather();
 }
 void on_pcctl(Topic, const void*, void*) {
-  if (g_root) render_actions();
+  if (!g_root) return;
+  g_pc_ctl = pc_controls_live();
+  render_actions();
 }
 void on_sovol(Topic, const void* p, void*) { render_sovol(*static_cast<const SovolState*>(p)); }
 void on_bambu(Topic, const void* p, void*) { render_bambu(*static_cast<const BambuState*>(p)); }
@@ -549,6 +558,7 @@ void create(void* parent) {
   }
 
   g_pc_live = pc_presence_status(millis()) == PcStatus::Live;
+  g_pc_ctl = pc_controls_live();
   render_clock(true);
   render_weather();
   render_stats();

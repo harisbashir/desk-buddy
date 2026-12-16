@@ -14,7 +14,7 @@ struct EnvState {
   float temp, hi, lo;
   WeatherKind kind;
   bool day;
-  uint32_t wx_ms;  // millis() when the weather arrived
+  uint32_t wx_ms;  // millis() when the PC fetched the weather
 };
 
 void env_begin();

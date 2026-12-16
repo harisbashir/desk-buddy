@@ -38,7 +38,7 @@ public sealed record BambuStatus(BambuPhase Phase, string File, int Pct, int Rem
 public sealed record Weather(float Temp, float Hi, float Lo, string Kind, bool Day, string Place);
 
 /// <summary>Wall clock for the board: unix time, the PC's UTC offset, 12/24 h, and weather when a city is set.</summary>
-public sealed record EnvMessage(long Now, int UtcOffsetS, bool H24, Weather? Wx);
+public sealed record EnvMessage(long Now, int UtcOffsetS, bool H24, Weather? Wx, int WxAgeS = 0);
 
 /// <summary>
 /// PC controls shown on the board. MicMuted is null when there is no microphone; Mac (AA:BB:..) is for

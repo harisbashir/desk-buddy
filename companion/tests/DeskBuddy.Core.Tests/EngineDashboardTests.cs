@@ -21,6 +21,7 @@ sealed class FakeWeather : IWeatherSource
 {
     public event Action? Changed;
     public Weather? Current { get; set; }
+    public DateTimeOffset? FetchedAt { get; set; }
     public void Raise(Weather? w) { Current = w; Changed?.Invoke(); }
 }
 
@@ -74,6 +75,20 @@ public class EngineDashboardTests
         var w = rig.Current.LastSent("env").GetProperty("wx");
         Assert.Equal("partly", w.GetProperty("kind").GetString());
         Assert.Equal("Springfield", w.GetProperty("place").GetString());
+    }
+
+    [Fact]
+    public async Task Env_SendsWeatherAge_FromLastSuccessfulFetch()
+    {
+        var (rig, _, wx, _) = await StartAsync();
+        await using var _r = rig;
+        wx.FetchedAt = rig.Time.GetUtcNow() - TimeSpan.FromMinutes(30);
+        wx.Raise(new Weather(21.5f, 24f, 15f, "partly", true, "Springfield"));
+        await Wait.Until(() => Count(rig.Current, "env") == 2, "env with weather");
+        Assert.Equal(1800, rig.Current.LastSent("env").GetProperty("wx").GetProperty("age").GetInt32());
+        rig.Time.Advance(TimeSpan.FromMinutes(10));  // fetches keep failing: the resend carries the true age
+        await Wait.Until(() => Count(rig.Current, "env") == 3, "resent env");
+        Assert.Equal(2400, rig.Current.LastSent("env").GetProperty("wx").GetProperty("age").GetInt32());
     }
 
     [Fact]

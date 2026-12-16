@@ -300,6 +300,8 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
         e.kind = weather_kind(wx["kind"].as<const char*>());
         e.day = wx["day"] | true;
         copy(e.place, wx["place"]);
+        const long age = wx["age"] | 0L;
+        e.wx_age_s = age > 0 ? static_cast<uint32_t>(age) : 0;
       }
       break;
     }

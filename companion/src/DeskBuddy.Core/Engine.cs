@@ -102,8 +102,12 @@ public sealed class Engine
         bool h24;
         try { h24 = Clock24h(); }
         catch (Exception) { h24 = true; }
+        // The age lets the board expire weather that has stopped refreshing, even though it is resent.
+        var wx = _weather?.Current;
+        var fetched = _weather?.FetchedAt;
+        int age = wx is not null && fetched is { } f ? (int)Math.Clamp((now - f).TotalSeconds, 0, int.MaxValue) : 0;
         return new EnvMessage(now.ToUnixTimeSeconds(), (int)_time.LocalTimeZone.GetUtcOffset(now).TotalSeconds, h24,
-            _weather?.Current);
+            wx, age);
     }
 
     PcCtlMessage? PcCtl()

@@ -156,6 +156,15 @@ void test_parse_env_full() {
   TEST_ASSERT_EQUAL_STRING("Springfield", e.place);
 }
 
+void test_parse_env_weather_age() {
+  parse(R"({"t":"env","now":1,"wx":{"temp":1,"hi":2,"lo":0,"kind":"clear","age":1800}})");
+  TEST_ASSERT_EQUAL_UINT32(1800, g_msg.env.wx_age_s);
+  parse(R"({"t":"env","now":1,"wx":{"temp":1,"hi":2,"lo":0,"kind":"clear","age":-5}})");
+  TEST_ASSERT_EQUAL_UINT32(0, g_msg.env.wx_age_s);  // nonsense ages count as fresh
+  parse(R"({"t":"env","now":1,"wx":{"temp":1,"hi":2,"lo":0,"kind":"clear"}})");
+  TEST_ASSERT_EQUAL_UINT32(0, g_msg.env.wx_age_s);  // older PC apps send no age
+}
+
 void test_parse_env_without_weather() {
   TEST_ASSERT_EQUAL(MsgType::Env, parse(R"({"t":"env","now":100,"utc_offset_s":3600})"));
   TEST_ASSERT_FALSE(g_msg.env.has_wx);
@@ -252,6 +261,7 @@ int main(int, char**) {
   RUN_TEST(test_format_clock_12h);
   RUN_TEST(test_format_date);
   RUN_TEST(test_parse_env_full);
+  RUN_TEST(test_parse_env_weather_age);
   RUN_TEST(test_parse_env_without_weather);
   RUN_TEST(test_parse_env_unknown_kind_is_cloudy);
   RUN_TEST(test_parse_env_clamps_offset);

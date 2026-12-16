@@ -73,6 +73,7 @@ public static class Codec
                         w.WriteString("kind", wx.Kind);
                         w.WriteBoolean("day", wx.Day);
                         w.WriteString("place", wx.Place);
+                        w.WriteNumber("age", Math.Max(0, e.WxAgeS));
                         w.WriteEndObject();
                     }
                     break;

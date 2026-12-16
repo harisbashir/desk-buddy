@@ -83,6 +83,7 @@ struct EnvMsg {
   WeatherKind kind;
   bool day;
   char place[32];
+  uint32_t wx_age_s;  // seconds since the PC last fetched the weather; 0 if not sent
 };
 
 // One-tap PC actions (Home quick actions, Actions page).
