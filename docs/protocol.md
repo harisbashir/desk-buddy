@@ -1,0 +1,198 @@
+# Desk Buddy protocol v1
+
+The seam between the board and any companion. The firmware parser lives in
+`firmware/lib/core/protocol.{h,cpp}`; the Windows companion mirrors it in
+`companion/src/DeskBuddy.Protocol`. Change both together and bump `v` for
+breaking changes.
+
+## Transports
+
+| Transport | Address | Framing |
+|---|---|---|
+| Wi-Fi | `ws://desk-buddy.local:81/ws` (mDNS service `_deskbuddy._tcp`, TXT `v=1`) | WebSocket text frames (JSON) and binary frames |
+| USB serial | CH340, 921600 baud | One JSON object per line (`\n`). Binary frames are not carried over serial |
+
+The board accepts one authenticated client at a time. A second client gets
+`{"t":"error","code":"busy"}` and is closed.
+
+## Envelope
+
+Every text frame is a JSON object with a string `t` (type). Unknown types
+are ignored by the receiver (the board replies `bad_message`). Unknown
+fields are ignored. Strings longer than the field size are cut at a UTF-8
+boundary. Missing numbers take the default listed below.
+
+## Session
+
+```
+board                                   companion
+  |-- hello {v, fw, nonce, paired} -------->|
+  |<------- hello {v, client, ver} ---------|
+  |<------- auth {mac} ---------------------|   (has a stored key)
+  |-- auth_ok ------------------------------>|
+  |<------- stats / media / apps / config --|
+  |-- cmd / state -------------------------->|
+```
+
+Until `auth_ok` (or `paired`) the board accepts only `hello`, `auth`,
+`pair_request` and `pair_confirm`. Anything else gets
+`{"t":"error","code":"unauthorized"}` and is not acted on.
+
+### hello (board → companion)
+
+Sent as soon as the client connects. `nonce` is 32 random hex characters,
+new for every connection.
+
+```json
+{"t":"hello","v":1,"fw":"0.1.0","nonce":"9f2c4b7e01d35a68c0e4f1a2b3c4d5e6","paired":true}
+```
+
+### hello (companion → board)
+
+`v` defaults to 1. A higher `v` is accepted; the board answers with its own
+`v` and the companion must fall back to it.
+
+```json
+{"t":"hello","v":1,"client":"DeskBuddy Windows","ver":"0.1.0"}
+```
+
+### auth (companion → board)
+
+`mac` = lowercase hex of HMAC-SHA256(key, board_nonce ‖ `"deskbuddy-v1"`),
+where `key` is the 32-byte key from pairing.
+
+```json
+{"t":"auth","mac":"5307f8dbf6502f6902556d4bb5ecac10b1ed5666c5cd08dab8ace1d813ca2cda"}
+```
+
+Reply: `{"t":"auth_ok"}` or `{"t":"error","code":"unauthorized"}`. On
+`unauthorized` the companion forgets its key and offers pairing.
+
+### Pairing
+
+1. Companion → `{"t":"pair_request","client":"DeskBuddy Windows"}`.
+2. Board shows a 6-digit code (100000–999999) on screen for 120 s and
+   replies `{"t":"pair_code","digits":6,"expires_s":120}`. The code itself
+   is never sent.
+3. The person types the code into the companion. The companion picks
+   `client_nonce` (32 random hex characters) and computes
+   `key = HMAC-SHA256(key = code as decimal ASCII, msg = client_nonce)`.
+4. Companion → `{"t":"pair_confirm","nonce":"<client_nonce>","mac":"<hex>"}`,
+   where `mac` is computed as in `auth` with the new key and the board's
+   `hello` nonce.
+5. Board derives the same key, checks `mac`, stores the key and replies
+   `{"t":"paired"}`. The session is now authenticated.
+
+A wrong code gets `unauthorized`; after 3 wrong codes the board discards
+the code and a new `pair_request` is needed. Pairing again replaces the
+stored key (one paired companion per board).
+
+Test vectors (both implementations must pass them):
+
+| Input | Output |
+|---|---|
+| key = bytes 0x00…0x1f, nonce `0123456789abcdef` | mac `5307f8dbf6502f6902556d4bb5ecac10b1ed5666c5cd08dab8ace1d813ca2cda` |
+| code 123456, client_nonce `00112233445566778899aabbccddeeff` | key `77ada289ffb9318a53a087b097970a068fb60046d95de4ba1f9f51f80552e623` |
+
+## Companion → board
+
+### stats (1 Hz)
+
+Temperatures in °C, loads in percent, memory in MB. A missing or `null`
+temperature means unknown (shown as "—").
+
+```json
+{"t":"stats","cpu_load":12.5,"cpu_temp":54,"gpu_load":30,"gpu_temp":61,"gpu_name":"RTX 4070",
+ "ram_used_mb":12000,"ram_total_mb":32768,"vram_used_mb":2048,"vram_total_mb":12288}
+```
+
+### media (on change, and every 5 s while playing)
+
+`position` and `duration` in seconds, missing = unknown. `volume` 0–100
+(system volume). `art_id` identifies the album art sent as a binary frame;
+0 = no art.
+
+```json
+{"t":"media","title":"Song","artist":"Artist","app":"Spotify","playing":true,
+ "position":63,"duration":215,"volume":40,"art_id":3141592653}
+```
+
+### apps (on connect and on change)
+
+At most 6 entries; extra entries are dropped. `slot` is what the board
+sends back in `app.launch`. `icon_id` identifies the icon binary frame.
+
+```json
+{"t":"apps","apps":[{"slot":0,"name":"Spotify","icon_id":17},{"slot":1,"name":"Discord","icon_id":18}]}
+```
+
+### config (on connect and when settings change)
+
+Every group is optional; a group that is present replaces what the board
+stores for it (an empty string clears a field). Stored in NVS.
+
+```json
+{"t":"config",
+ "moonraker":{"url":"http://printer.local:7125","key":""},
+ "bambu":{"token":"<access token>","uid":"123456789","serial":"<printer serial>","region":"us"},
+ "display":{"brightness":200,"idle_dim_s":120}}
+```
+
+`region` is `us` or `cn`. `brightness` 0–255, `idle_dim_s` 0 = never dim.
+
+### ota_begin / ota_end
+
+```json
+{"t":"ota_begin","size":1271717,"sha256":"<64 hex>"}
+{"t":"ota_end"}
+```
+
+Between the two the companion sends binary frames of kind `0x03`. The board
+replies `{"t":"ota_progress","pct":42}` and finally `{"t":"ota_done"}` before
+rebooting, or `{"t":"error","code":"bad_message"}` if the size or SHA-256
+does not match (the old firmware keeps running).
+
+## Board → companion
+
+### cmd
+
+```json
+{"t":"cmd","cmd":"media.playpause"}
+{"t":"cmd","cmd":"media.next"}
+{"t":"cmd","cmd":"media.prev"}
+{"t":"cmd","cmd":"media.volume","value":40}
+{"t":"cmd","cmd":"app.launch","slot":2}
+```
+
+The companion launches only the entry it configured for `slot`; it never
+runs a command sent by the board.
+
+### state (on connect and every 10 s)
+
+```json
+{"t":"state","fw":"0.1.0","rssi":-58,"uptime_s":3600,"heap":81234}
+```
+
+### error
+
+```json
+{"t":"error","code":"unauthorized"}
+{"t":"error","code":"bad_message"}
+{"t":"error","code":"busy"}
+```
+
+## Binary frames (WebSocket only)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | kind: `0x01` album art, `0x02` app icon, `0x03` OTA chunk |
+| 1 | 4 | id, little-endian (`art_id`, `icon_id`, or OTA byte offset) |
+| 5 | n | payload |
+
+- Art: 96×96 RGB565 little-endian, 18432 bytes.
+- Icon: 48×48 RGB565 little-endian, 4608 bytes. The board caches icons in
+  LittleFS by `icon_id`.
+- OTA chunk: up to 4096 bytes of firmware image at the given offset; chunks
+  arrive in order.
+
+Frames with another kind or shorter than 5 bytes are dropped.

@@ -1,0 +1,231 @@
+#include "protocol.h"
+
+#include <ArduinoJson.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+struct TypeName {
+  const char* name;
+  MsgType type;
+};
+
+constexpr TypeName kTypes[] = {
+    {"hello", MsgType::Hello},       {"auth", MsgType::Auth},     {"pair_request", MsgType::PairRequest},
+    {"pair_confirm", MsgType::PairConfirm}, {"stats", MsgType::Stats}, {"media", MsgType::Media},
+    {"apps", MsgType::Apps},         {"config", MsgType::Config}, {"ota_begin", MsgType::OtaBegin},
+    {"ota_end", MsgType::OtaEnd},
+};
+
+MsgType type_of(const char* t) {
+  if (!t) return MsgType::Unknown;
+  for (const auto& e : kTypes)
+    if (strcmp(e.name, t) == 0) return e.type;
+  return MsgType::Unknown;
+}
+
+// Fields each message may carry; everything else is dropped while parsing so
+// an oversized frame cannot grow the document.
+void build_filter(MsgType type, JsonDocument& f) {
+  f["t"] = true;
+  switch (type) {
+    case MsgType::Hello: f["v"] = true; f["client"] = true; break;
+    case MsgType::Auth: f["mac"] = true; break;
+    case MsgType::PairRequest: f["client"] = true; break;
+    case MsgType::PairConfirm: f["nonce"] = true; f["mac"] = true; break;
+    case MsgType::Stats:
+      for (const char* k : {"cpu_load", "cpu_temp", "gpu_load", "gpu_temp", "gpu_name", "ram_used_mb",
+                            "ram_total_mb", "vram_used_mb", "vram_total_mb"})
+        f[k] = true;
+      break;
+    case MsgType::Media:
+      for (const char* k : {"title", "artist", "app", "playing", "position", "duration", "volume", "art_id"})
+        f[k] = true;
+      break;
+    case MsgType::Apps: {
+      JsonObject a = f["apps"].add<JsonObject>();
+      a["slot"] = true; a["name"] = true; a["icon_id"] = true;
+      break;
+    }
+    case MsgType::Config:
+      f["moonraker"] = true; f["bambu"] = true; f["display"] = true;
+      break;
+    case MsgType::OtaBegin: f["size"] = true; f["sha256"] = true; break;
+    default: break;
+  }
+}
+
+float num_or_nan(JsonVariantConst v) { return v.is<float>() ? v.as<float>() : NAN; }
+
+template <size_t N>
+void copy(char (&dst)[N], JsonVariantConst v) {
+  protocol_copy_utf8(dst, N, v.is<const char*>() ? v.as<const char*>() : "");
+}
+
+uint8_t clamp_u8(JsonVariantConst v, uint8_t fallback) {
+  if (!v.is<long>()) return fallback;
+  long x = v.as<long>();
+  return x < 0 ? 0 : x > 255 ? 255 : static_cast<uint8_t>(x);
+}
+
+}  // namespace
+
+void protocol_copy_utf8(char* dst, size_t cap, const char* src) {
+  if (!dst || cap == 0) return;
+  if (!src) src = "";
+  size_t len = strlen(src);
+  size_t n = len < cap - 1 ? len : cap - 1;
+  if (n < len)
+    while (n > 0 && (static_cast<unsigned char>(src[n]) & 0xC0) == 0x80) --n;
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
+
+MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
+  out.type = MsgType::Unknown;
+  if (!json || len == 0) return MsgType::Unknown;
+
+  JsonDocument head_filter;
+  head_filter["t"] = true;
+  JsonDocument head;
+  if (deserializeJson(head, json, len, DeserializationOption::Filter(head_filter)) ||
+      !head.is<JsonObject>())
+    return MsgType::Unknown;
+  MsgType type = type_of(head["t"].as<const char*>());
+  if (type == MsgType::Unknown) return MsgType::Unknown;
+
+  JsonDocument filter;
+  build_filter(type, filter);
+  JsonDocument doc;
+  if (deserializeJson(doc, json, len, DeserializationOption::Filter(filter))) return MsgType::Unknown;
+
+  switch (type) {
+    case MsgType::Hello: {
+      HelloMsg& h = out.hello;
+      memset(&h, 0, sizeof h);
+      h.v = doc["v"] | 1u;
+      h.newer = h.v > kProtocolVersion;
+      copy(h.client, doc["client"]);
+      break;
+    }
+    case MsgType::Auth:
+      memset(&out.auth, 0, sizeof out.auth);
+      copy(out.auth.mac, doc["mac"]);
+      break;
+    case MsgType::PairRequest:
+      memset(&out.pair_request, 0, sizeof out.pair_request);
+      copy(out.pair_request.client, doc["client"]);
+      break;
+    case MsgType::PairConfirm:
+      memset(&out.pair_confirm, 0, sizeof out.pair_confirm);
+      copy(out.pair_confirm.nonce, doc["nonce"]);
+      copy(out.pair_confirm.mac, doc["mac"]);
+      break;
+    case MsgType::Stats: {
+      PcStats& s = out.stats;
+      memset(&s, 0, sizeof s);
+      s.cpu_load = doc["cpu_load"] | 0.0f;
+      s.cpu_temp = num_or_nan(doc["cpu_temp"]);
+      s.gpu_load = doc["gpu_load"] | 0.0f;
+      s.gpu_temp = num_or_nan(doc["gpu_temp"]);
+      s.ram_used_mb = doc["ram_used_mb"] | 0u;
+      s.ram_total_mb = doc["ram_total_mb"] | 0u;
+      s.vram_used_mb = doc["vram_used_mb"] | 0u;
+      s.vram_total_mb = doc["vram_total_mb"] | 0u;
+      copy(s.gpu_name, doc["gpu_name"]);
+      break;
+    }
+    case MsgType::Media: {
+      ::Media& m = out.media;
+      memset(&m, 0, sizeof m);
+      copy(m.title, doc["title"]);
+      copy(m.artist, doc["artist"]);
+      copy(m.app, doc["app"]);
+      m.playing = doc["playing"] | false;
+      m.position_s = doc["position"].is<long>() ? doc["position"].as<int32_t>() : -1;
+      m.duration_s = doc["duration"].is<long>() ? doc["duration"].as<int32_t>() : -1;
+      m.volume = clamp_u8(doc["volume"], 0);
+      if (m.volume > 100) m.volume = 100;
+      m.art_id = doc["art_id"] | 0u;
+      break;
+    }
+    case MsgType::Apps: {
+      AppList& a = out.apps;
+      memset(&a, 0, sizeof a);
+      for (JsonObjectConst e : doc["apps"].as<JsonArrayConst>()) {
+        if (a.count >= 6) break;
+        AppSlot& s = a.slots[a.count++];
+        s.slot = clamp_u8(e["slot"], a.count - 1);
+        copy(s.name, e["name"]);
+        s.icon_id = e["icon_id"] | 0u;
+      }
+      break;
+    }
+    case MsgType::Config: {
+      ConfigMsg& c = out.config;
+      memset(&c, 0, sizeof c);
+      JsonObjectConst mr = doc["moonraker"];
+      if (mr) {
+        c.has_moonraker = true;
+        copy(c.moonraker_url, mr["url"]);
+        copy(c.moonraker_key, mr["key"]);
+      }
+      JsonObjectConst bb = doc["bambu"];
+      if (bb) {
+        c.has_bambu = true;
+        copy(c.bambu_token, bb["token"]);
+        copy(c.bambu_uid, bb["uid"]);
+        copy(c.bambu_serial, bb["serial"]);
+        copy(c.bambu_region, bb["region"]);
+      }
+      JsonObjectConst d = doc["display"];
+      if (d["brightness"].is<long>()) {
+        c.has_brightness = true;
+        c.brightness = clamp_u8(d["brightness"], 200);
+      }
+      if (d["idle_dim_s"].is<long>()) {
+        long s = d["idle_dim_s"].as<long>();
+        c.has_idle_dim = true;
+        c.idle_dim_s = s < 0 ? 0 : s > 65535 ? 65535 : static_cast<uint16_t>(s);
+      }
+      break;
+    }
+    case MsgType::OtaBegin:
+      memset(&out.ota_begin, 0, sizeof out.ota_begin);
+      out.ota_begin.size = doc["size"] | 0u;
+      copy(out.ota_begin.sha256, doc["sha256"]);
+      break;
+    default: break;
+  }
+  out.type = type;
+  return type;
+}
+
+size_t protocol_write_cmd(char* buf, size_t cap, const char* cmd, int32_t arg) {
+  if (!buf || cap == 0 || !cmd) return 0;
+  int n;
+  if (arg < 0)
+    n = snprintf(buf, cap, R"({"t":"cmd","cmd":"%s"})", cmd);
+  else
+    n = snprintf(buf, cap, R"({"t":"cmd","cmd":"%s","%s":%ld})", cmd,
+                 strcmp(cmd, "app.launch") == 0 ? "slot" : "value", static_cast<long>(arg));
+  if (n < 0 || static_cast<size_t>(n) >= cap) {
+    buf[0] = '\0';
+    return 0;
+  }
+  return static_cast<size_t>(n);
+}
+
+bool protocol_frame_header(const uint8_t* data, size_t len, FrameHeader& out) {
+  if (!data || len < kFrameHeaderLen) return false;
+  if (data[0] < 0x01 || data[0] > 0x03) return false;
+  out.kind = static_cast<FrameKind>(data[0]);
+  out.id = static_cast<uint32_t>(data[1]) | static_cast<uint32_t>(data[2]) << 8 |
+           static_cast<uint32_t>(data[3]) << 16 | static_cast<uint32_t>(data[4]) << 24;
+  out.payload = data + kFrameHeaderLen;
+  out.payload_len = len - kFrameHeaderLen;
+  return true;
+}
