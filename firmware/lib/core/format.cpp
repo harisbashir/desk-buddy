@@ -1,5 +1,8 @@
 #include "format.h"
 
+#include <strings.h>
+
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -55,4 +58,33 @@ void format_ago(uint32_t seconds, char* out, size_t len) {
   if (seconds < 60) return put(out, len, "just now");
   if (seconds < 3600) snprintf(out, len, "%lu min ago", (unsigned long)(seconds / 60));
   else snprintf(out, len, "%lu h ago", (unsigned long)(seconds / 3600));
+}
+
+void macro_label(const char* name, const char* prefix, char* out, size_t len) {
+  if (len == 0) return;
+  out[0] = 0;
+  if (!name) return;
+  bool stripped = false;
+  if (prefix) {
+    size_t n = strlen(prefix);
+    if (strncasecmp(name, prefix, n) == 0) {
+      name += n;
+      stripped = true;
+    }
+  }
+  size_t o = 0;
+  while (*name && o + 1 < len) {
+    while (*name == '_') ++name;
+    const char* end = name;
+    while (*end && *end != '_') ++end;
+    if (end == name) break;
+    if (o > 0 && o + 1 < len) out[o++] = ' ';
+    const bool keep = stripped && (end - name) <= 4;  // material names
+    for (const char* c = name; c < end && o + 1 < len; ++c) {
+      const unsigned char ch = static_cast<unsigned char>(*c);
+      out[o++] = static_cast<char>((keep || c == name) ? toupper(ch) : tolower(ch));
+    }
+    name = end;
+  }
+  out[o] = 0;
 }

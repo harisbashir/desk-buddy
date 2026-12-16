@@ -41,7 +41,7 @@ lv_obj_t* sheet_button(lv_obj_t* parent, const char* text, lv_color_t bg, lv_eve
 }  // namespace
 
 void confirm_sheet_show(const char* title, const char* body, const char* confirm_label, bool destructive,
-                        void (*on_confirm_fn)(void*), void* ctx) {
+                        void (*on_confirm_fn)(void*), void* ctx, const char* cancel_label) {
   close_sheet();
   g_pending = Pending{on_confirm_fn, ctx};
 
@@ -80,6 +80,6 @@ void confirm_sheet_show(const char* title, const char* body, const char* confirm
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(row, theme::kGap, 0);
   lv_obj_set_style_pad_top(row, 8, 0);
-  sheet_button(row, "Cancel", theme::control(), on_cancel);
+  sheet_button(row, cancel_label ? cancel_label : "Cancel", theme::control(), on_cancel);
   sheet_button(row, confirm_label, destructive ? theme::destructive() : theme::accent(), on_confirm);
 }

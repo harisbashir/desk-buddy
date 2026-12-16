@@ -13,3 +13,8 @@ void format_gb(uint32_t mb, char* out, size_t len);
 void utf8_truncate(char* s, size_t max_bytes);
 // "just now" (< 60 s), "3 min ago", "2 h ago".
 void format_ago(uint32_t seconds, char* out, size_t len);
+// Button label for a Klipper macro: splits on "_" and title-cases words,
+// LEVEL_BED → "Level Bed". When `prefix` (case-insensitive, may be null) was
+// stripped, the rest names a material, so words of up to 4 letters stay upper
+// case: PREHEAT_PETG → "PETG", PREHEAT_NYLON_CF → "Nylon CF".
+void macro_label(const char* name, const char* prefix, char* out, size_t len);

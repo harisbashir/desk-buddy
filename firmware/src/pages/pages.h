@@ -5,3 +5,4 @@ void pages_register_all();
 // Each page module registers itself (and its bus subscriptions) here.
 void page_pc_register();
 void page_music_register();
+void page_printers_register();
