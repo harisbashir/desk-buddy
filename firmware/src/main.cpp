@@ -3,6 +3,9 @@
 
 #include "hal/display.h"
 #include "pages/pages.h"
+#include "services/settings.h"
+#include "services/wifi_setup.h"
+#include "ui/device_sheet.h"
 #include "ui/shell.h"
 #include "ui/theme.h"
 
@@ -22,10 +25,13 @@ void demo_tick(lv_timer_t*) {
 
 void setup() {
   Serial.begin(115200);
+  settings_load();
   display_begin();
   theme::apply(lv_display_get_default());
   pages_register_all();
   shell_create();
+  shell_set_rail_hold(device_sheet_show);
+  wifi_setup_begin();
 #ifdef DB_DEMO
   lv_timer_create(demo_tick, 500, nullptr);
 #endif
@@ -33,6 +39,7 @@ void setup() {
 }
 
 void loop() {
+  wifi_setup_loop();
   display_loop();
   delay(5);
 }

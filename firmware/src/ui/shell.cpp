@@ -22,6 +22,11 @@ lv_obj_t* g_buttons[kRegistryMaxPages] = {};
 lv_obj_t* g_stack[kMaxPushed] = {};
 int g_stack_size = 0;
 int g_current = -1;
+void (*g_rail_hold)() = nullptr;
+uint32_t g_hold_start = 0;
+bool g_hold_armed = false;
+constexpr uint32_t kRailHoldMs = 3000;
+constexpr int kRailHoldTopPx = 60;
 
 void encode_utf8(uint32_t cp, char out[5]) {
   if (cp < 0x80) {
@@ -90,6 +95,31 @@ void on_gesture(lv_event_t*) {
   if (dir == LV_DIR_RIGHT && g_current > 0) show_index(g_current - 1);
 }
 
+// Rail press handling: a 3 s hold in the top 60 px fires g_rail_hold and suppresses the click.
+void on_rail_press(lv_event_t* e) {
+  lv_point_t p;
+  lv_indev_get_point(lv_indev_active(), &p);
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) {
+    g_hold_armed = p.y < kRailHoldTopPx;
+    g_hold_start = lv_tick_get();
+    return;
+  }
+  if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    g_hold_armed = false;
+    return;
+  }
+  if (!g_hold_armed || p.y >= kRailHoldTopPx || p.x >= theme::kRailWidth) {
+    g_hold_armed = false;
+    return;
+  }
+  if (lv_tick_elaps(g_hold_start) >= kRailHoldMs) {
+    g_hold_armed = false;
+    lv_indev_wait_release(lv_indev_active());
+    if (g_rail_hold) g_rail_hold();
+  }
+}
+
 void on_pill_clicked(lv_event_t*) { shell_show_page("printers"); }
 
 lv_obj_t* make_item(lv_obj_t* parent, const PageInfo& page, int index, int height) {
@@ -102,6 +132,10 @@ lv_obj_t* make_item(lv_obj_t* parent, const PageInfo& page, int index, int heigh
   lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(btn, 2, 0);
   lv_obj_add_event_cb(btn, on_item_clicked, LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(index)));
+  lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_PRESSING, nullptr);
+  lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_RELEASED, nullptr);
+  lv_obj_add_event_cb(btn, on_rail_press, LV_EVENT_PRESS_LOST, nullptr);
 
   char glyph[5];
   encode_utf8(page.icon, glyph);
@@ -219,3 +253,5 @@ void shell_set_print_pill(bool visible, int percent, lv_color_t color) {
   }
   layout_items();
 }
+
+void shell_set_rail_hold(void (*fn)()) { g_rail_hold = fn; }
