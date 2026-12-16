@@ -1,0 +1,87 @@
+#include <unity.h>
+
+#include <cstring>
+
+#include "bus.h"
+#include "page_registry.h"
+#include "stale.h"
+
+namespace {
+int g_hits[10];
+void count_cb(Topic, const void* payload, void* ctx) {
+  g_hits[reinterpret_cast<intptr_t>(ctx)] += *static_cast<const int*>(payload);
+}
+void noop() {}
+void noop_create(void*) {}
+PageInfo page(const char* id, uint8_t order) {
+  return PageInfo{id, id, 0, order, noop_create, noop, noop};
+}
+}  // namespace
+
+void setUp() {
+  bus_reset();
+  registry_reset();
+  memset(g_hits, 0, sizeof(g_hits));
+}
+void tearDown() {}
+
+void test_bus_delivers_to_all_subscribers() {
+  bus_subscribe(Topic::Sovol, count_cb, reinterpret_cast<void*>(0));
+  bus_subscribe(Topic::Sovol, count_cb, reinterpret_cast<void*>(1));
+  bus_subscribe(Topic::Bambu, count_cb, reinterpret_cast<void*>(2));
+  int v = 3;
+  bus_publish(Topic::Sovol, &v);
+  TEST_ASSERT_EQUAL(3, g_hits[0]);
+  TEST_ASSERT_EQUAL(3, g_hits[1]);
+  TEST_ASSERT_EQUAL(0, g_hits[2]);
+}
+
+void test_bus_ignores_ninth_subscriber() {
+  for (intptr_t i = 0; i < 9; ++i) bus_subscribe(Topic::Media, count_cb, reinterpret_cast<void*>(i));
+  int v = 1;
+  bus_publish(Topic::Media, &v);
+  for (int i = 0; i < 8; ++i) TEST_ASSERT_EQUAL(1, g_hits[i]);
+  TEST_ASSERT_EQUAL(0, g_hits[8]);
+}
+
+void test_registry_sorts_by_order_stable() {
+  registry_add(page("b", 2));
+  registry_add(page("a", 1));
+  registry_add(page("c", 2));
+  TEST_ASSERT_EQUAL(3, registry_count());
+  TEST_ASSERT_EQUAL_STRING("a", registry_at(0).id);
+  TEST_ASSERT_EQUAL_STRING("b", registry_at(1).id);
+  TEST_ASSERT_EQUAL_STRING("c", registry_at(2).id);
+}
+
+void test_stale_before_first_touch_is_stale() {
+  StaleTracker t(10000);
+  TEST_ASSERT_FALSE(t.ever_seen());
+  TEST_ASSERT_TRUE(t.stale(0));
+  TEST_ASSERT_TRUE(t.stale(5));
+}
+
+void test_stale_after_timeout() {
+  StaleTracker t(10000);
+  t.touch(0);
+  TEST_ASSERT_TRUE(t.ever_seen());
+  TEST_ASSERT_FALSE(t.stale(9999));
+  TEST_ASSERT_TRUE(t.stale(10001));
+}
+
+void test_stale_handles_millis_wrap() {
+  StaleTracker t(10000);
+  t.touch(0xFFFFF000u);
+  TEST_ASSERT_FALSE(t.stale(0x00000100u));
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_bus_delivers_to_all_subscribers);
+  RUN_TEST(test_bus_ignores_ninth_subscriber);
+  RUN_TEST(test_registry_sorts_by_order_stable);
+  RUN_TEST(test_stale_before_first_touch_is_stale);
+  RUN_TEST(test_stale_after_timeout);
+  RUN_TEST(test_stale_handles_millis_wrap);
+  return UNITY_END();
+}
