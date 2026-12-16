@@ -50,6 +50,47 @@ static class Install
         return false;
     }
 
+    static string NewExe => Path.Combine(DataDir, "DeskBuddy.new.exe");
+    static string OldExe => Path.Combine(DataDir, "DeskBuddy.old.exe");
+
+    /// <summary>
+    /// Called at start by the installed copy: removes the previous version and, when an update is waiting
+    /// (a swap that failed last time), puts it in place and starts it. False when this process should exit.
+    /// </summary>
+    public static bool ApplyPendingUpdate()
+    {
+        if (!IsInstalledCopy) return true;
+        try { if (File.Exists(OldExe)) File.Delete(OldExe); } catch (Exception) { /* still running; next start */ }
+        if (!File.Exists(NewExe)) return true;
+        return !TrySwapAndRestart();
+    }
+
+    /// <summary>Writes the downloaded exe next to the installed one and swaps it in. True when the new version is starting.</summary>
+    public static bool StageUpdate(byte[] exe)
+    {
+        Directory.CreateDirectory(DataDir);
+        File.WriteAllBytes(NewExe, exe);
+        return TrySwapAndRestart();
+    }
+
+    static bool TrySwapAndRestart()
+    {
+        try
+        {
+            // Windows lets a running exe be renamed, not overwritten.
+            if (File.Exists(OldExe)) File.Delete(OldExe);
+            if (File.Exists(InstalledExe)) File.Move(InstalledExe, OldExe);
+            File.Move(NewExe, InstalledExe);
+            Process.Start(new ProcessStartInfo(InstalledExe) { UseShellExecute = true, Arguments = "--installed --restarting" });
+            return true;
+        }
+        catch (Exception)
+        {
+            if (!File.Exists(InstalledExe) && File.Exists(OldExe)) File.Move(OldExe, InstalledExe);  // keep a working copy
+            return false;
+        }
+    }
+
     static void SetRunAtStartup()
     {
         try

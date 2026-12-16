@@ -31,6 +31,10 @@ sealed class TrayApp : ApplicationContext
     public Config Config { get; }
     public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(15) };
     public BambuAuth Bambu { get; private set; }
+    public Updater Updater { get; }
+    public static Version AppVersion { get; } =
+        typeof(TrayApp).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
+    public bool Connected => _conn.Status == ConnectionStatus.Connected;
     public string? BoardFirmware => _conn.BoardFirmware;
     public event Action? StatusChanged;
 
@@ -40,6 +44,7 @@ sealed class TrayApp : ApplicationContext
         Config = Config.Load(_configPath);
         Config.MoonrakerKey = _secrets.MoonrakerKey;
         Bambu = NewBambu(Config.BambuRegion);
+        Updater = new Updater(Http);
 
         _statusItem = new ToolStripMenuItem("Starting…") { Enabled = false };
         _pauseItem = new ToolStripMenuItem("Pause Updates", null, (_, _) => TogglePause()) { CheckOnClick = false };
@@ -62,6 +67,9 @@ sealed class TrayApp : ApplicationContext
         _conn.Notice += m => Post(() => Notify(m));
 
         _bambuTimer.Tick += async (_, _) => await CheckBambuAsync();
+        var firstCheck = new System.Windows.Forms.Timer { Interval = 60_000 };
+        firstCheck.Tick += async (_, _) => { firstCheck.Stop(); firstCheck.Dispose(); await CheckUpdatesQuietlyAsync(); };
+        firstCheck.Start();
         OnStatus();
         _ = StartAsync();
     }
@@ -82,6 +90,71 @@ sealed class TrayApp : ApplicationContext
 
         _bambuTimer.Start();
         await CheckBambuAsync();
+        _updateTimer.Tick += async (_, _) => await CheckUpdatesQuietlyAsync();
+        _updateTimer.Start();
+    }
+
+    // ---------- updates ----------
+
+    readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = (int)TimeSpan.FromHours(24).TotalMilliseconds };
+    readonly SemaphoreSlim _otaGate = new(1, 1);
+    bool _toldAbout;
+
+    /// <summary>Once a day (and a minute after start), mentions a newer release in a notification. Never downloads by itself.</summary>
+    async Task CheckUpdatesQuietlyAsync()
+    {
+        try
+        {
+            if (await Updater.LatestAsync() is not { } r || _toldAbout) return;
+            bool appOld = r.Version > AppVersion && r.AppUrl is not null;
+            bool boardOld = Updater.ParseVersion(BoardFirmware) is { } fw && r.Version > fw && r.FirmwareUrl is not null;
+            if (!appOld && !boardOld) return;
+            _toldAbout = true;
+            Notify($"Desk Buddy {r.Version.ToString(3)} is available. Open Settings › Board to update.");
+        }
+        catch (Exception) { /* offline or rate-limited: try again tomorrow */ }
+    }
+
+    /// <summary>Downloads the release's firmware and pushes it to the board. Returns the outcome in words.</summary>
+    public async Task<(bool Ok, string Message)> UpdateFirmwareAsync(ReleaseInfo r, IProgress<int> percent, CancellationToken ct)
+    {
+        if (r.FirmwareUrl is null) return (false, "This release has no firmware file.");
+        if (!await _otaGate.WaitAsync(0, ct)) return (false, "An update is already running.");
+        try
+        {
+            byte[] image;
+            try { image = await Updater.DownloadAsync(r.FirmwareUrl, r.FirmwareSha256, null, ct); }
+            catch (InvalidDataException e) { return (false, e.Message); }
+            catch (Exception) { return (false, "Couldn't download the firmware. Check your internet connection and try again."); }
+            var result = await new OtaPusher().PushAsync(_conn, new MemoryStream(image), percent, ct, r.Version.ToString(3));
+            return result switch
+            {
+                OtaResult.Ok => (true, $"Desk Buddy is now on version {r.Version.ToString(3)}."),
+                OtaResult.Rejected => (false, "Desk Buddy didn't accept the update and is still on its old version. Try again."),
+                OtaResult.Interrupted => (false, "The update was interrupted. Desk Buddy is still on its old version. Check its Wi-Fi and try again."),
+                OtaResult.Timeout => (false, "Desk Buddy hasn't come back after updating. If its screen stays dark, unplug it and plug it back in."),
+                OtaResult.NeedsWifi => (false, "Firmware updates need Wi-Fi. Connect Desk Buddy to Wi-Fi, then try again."),
+                _ => (false, "The update didn't finish."),
+            };
+        }
+        finally { _otaGate.Release(); }
+    }
+
+    /// <summary>Downloads the new DeskBuddy.exe, swaps it in and restarts. Returns a message only when it couldn't.</summary>
+    public async Task<string?> UpdateAppAsync(ReleaseInfo r, CancellationToken ct)
+    {
+        if (r.AppUrl is null) return "This release has no app file.";
+        if (!Install.IsInstalledCopy) return "Updates work on the installed copy only. Open Desk Buddy from the Start menu or the tray.";
+        byte[] exe;
+        try { exe = await Updater.DownloadAsync(r.AppUrl, r.AppSha256, null, ct); }
+        catch (InvalidDataException e) { return e.Message; }
+        catch (Exception) { return "Couldn't download the update. Check your internet connection and try again."; }
+        bool restarting;
+        try { restarting = Install.StageUpdate(exe); }
+        catch (Exception e) { return $"Couldn't save the update: {e.Message}"; }
+        if (!restarting) return "The update is saved and will be used the next time Desk Buddy starts.";
+        Quit();
+        return null;
     }
 
     // ---------- status ----------

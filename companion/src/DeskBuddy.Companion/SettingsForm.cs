@@ -17,6 +17,11 @@ sealed class SettingsForm : Form
     readonly Label _boardStatus = Ui.Text("");
     readonly Label _firmware = Ui.Text("");
     readonly TextBox _address = Ui.Field(220, "Automatic");
+    readonly Label _updateStatus = Ui.Status();
+    readonly ProgressBar _updateProgress = new() { Width = 300, Visible = false, Margin = new Padding(0, 4, 0, 4) };
+    readonly Button _checkUpdates, _updateApp, _updateFirmware;
+    ReleaseInfo? _release;
+    CancellationTokenSource? _updateCts;
     // Apps
     readonly ListView _apps = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Width = 440, Height = 170, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly List<AppEntry> _appList;
@@ -55,6 +60,10 @@ sealed class SettingsForm : Form
         _upApp = Ui.Button("Move Up", (_, _) => MoveApp(-1));
         _downApp = Ui.Button("Move Down", (_, _) => MoveApp(1));
         _signIn = Ui.Button("Sign In…", async (_, _) => await SignInOrOutAsync());
+        _checkUpdates = Ui.Button("Check for Updates", async (_, _) => await CheckUpdatesAsync());
+        _updateApp = Ui.Button("Update App", async (_, _) => await UpdateAppAsync());
+        _updateFirmware = Ui.Button("Update Firmware…", async (_, _) => await UpdateFirmwareAsync());
+        _updateApp.Visible = _updateFirmware.Visible = false;
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(Page("Board", BoardTab()));
@@ -77,6 +86,13 @@ sealed class SettingsForm : Form
 
         _app.StatusChanged += OnStatus;
         FormClosed += (_, _) => _app.StatusChanged -= OnStatus;
+        FormClosing += (_, e) =>
+        {
+            if (_updateCts is null) return;
+            e.Cancel = true;  // closing mid-push would abort it; the board keeps its old firmware either way, but say why
+            MessageBox.Show(this, "Wait for the firmware update to finish before closing Settings.", "Desk Buddy",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
         _ = RefreshPrintersAsync();
     }
 
@@ -97,6 +113,11 @@ sealed class SettingsForm : Form
         _address,
         Ui.Hint("Leave empty and Desk Buddy is found automatically as desk-buddy.local, or over USB. " +
                 "If it isn't found (some networks and firewalls block this), enter the address shown in Desk Buddy's Settings, like 192.168.1.40."),
+        Ui.Heading("Updates"),
+        Ui.Text($"Desk Buddy for Windows {TrayApp.AppVersion.ToString(3)}"),
+        Ui.Row(_checkUpdates, _updateApp, _updateFirmware),
+        _updateProgress,
+        _updateStatus,
         Ui.Heading("Pairing"),
         Ui.Hint("Unpair to connect a different Desk Buddy or to pair again. Desk Buddy will show a new code."),
         Ui.Button("Unpair This PC…", (_, _) =>
@@ -115,6 +136,75 @@ sealed class SettingsForm : Form
     {
         _boardStatus.Text = _app.StatusText;
         _firmware.Text = _app.BoardFirmware is { } fw ? $"Firmware {fw}" : "Firmware: not connected";
+    }
+
+    // ---------- Updates ----------
+
+    async Task CheckUpdatesAsync()
+    {
+        _checkUpdates.Enabled = false;
+        _updateStatus.Text = "Checking…";
+        _updateStatus.ForeColor = Theme.SecondaryText;
+        try { _release = await _app.Updater.LatestAsync(); }
+        catch (Exception) { Ui.Report(_updateStatus, false, "Couldn't reach GitHub. Check your internet connection and try again."); return; }
+        finally { _checkUpdates.Enabled = true; }
+        ShowRelease();
+    }
+
+    void ShowRelease()
+    {
+        var r = _release;
+        var board = Updater.ParseVersion(_app.BoardFirmware);
+        bool appOld = r is { AppUrl: not null } && r.Version > TrayApp.AppVersion;
+        bool boardOld = r is { FirmwareUrl: not null } && board is not null && r.Version > board;
+        _updateApp.Visible = appOld;
+        _updateFirmware.Visible = boardOld;
+        if (r is null) { Ui.Report(_updateStatus, true, "No releases are published yet."); return; }
+        var v = r.Version.ToString(3);
+        if (appOld && boardOld) Ui.Report(_updateStatus, true, $"Version {v} is available for the app and for Desk Buddy.");
+        else if (appOld) Ui.Report(_updateStatus, true, $"Version {v} of the app is available.");
+        else if (boardOld) Ui.Report(_updateStatus, true, $"Firmware {v} is available for Desk Buddy.");
+        else if (board is null && r.FirmwareUrl is not null) Ui.Report(_updateStatus, true, $"The app is up to date. Connect Desk Buddy to check its firmware.");
+        else Ui.Report(_updateStatus, true, $"Everything is up to date (version {v}).");
+    }
+
+    async Task UpdateAppAsync()
+    {
+        if (_release is null) return;
+        _updateApp.Enabled = false;
+        _updateStatus.Text = "Downloading…";
+        _updateStatus.ForeColor = Theme.SecondaryText;
+        var problem = await _app.UpdateAppAsync(_release, CancellationToken.None);
+        if (problem is not null && !IsDisposed) { Ui.Report(_updateStatus, false, problem); _updateApp.Enabled = true; }
+    }
+
+    async Task UpdateFirmwareAsync()
+    {
+        if (_release is null) return;
+        if (!_app.Connected)
+        {
+            Ui.Report(_updateStatus, false, "Desk Buddy isn't connected. Connect it, then try again.");
+            return;
+        }
+        if (MessageBox.Show(this, $"Update Desk Buddy to firmware {_release.Version.ToString(3)}?\n\n" +
+                "This takes about a minute. Desk Buddy restarts at the end. Keep it powered and on Wi-Fi until it's done.",
+                "Update Firmware", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+
+        _updateCts = new CancellationTokenSource();
+        _checkUpdates.Enabled = _updateFirmware.Enabled = false;
+        _updateProgress.Value = 0;
+        _updateProgress.Visible = true;
+        _updateStatus.Text = "Updating firmware…";
+        _updateStatus.ForeColor = Theme.SecondaryText;
+        var progress = new Progress<int>(p => { if (!IsDisposed) _updateProgress.Value = Math.Clamp(p, 0, 100); });
+        var (ok, message) = await _app.UpdateFirmwareAsync(_release, progress, _updateCts.Token);
+        _updateCts.Dispose();
+        _updateCts = null;
+        if (IsDisposed) return;
+        _updateProgress.Visible = false;
+        _checkUpdates.Enabled = _updateFirmware.Enabled = true;
+        Ui.Report(_updateStatus, ok, message);
+        if (ok) _updateFirmware.Visible = false;
     }
 
     // ---------- Apps ----------
