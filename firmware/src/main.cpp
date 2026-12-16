@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 
+#include "hal/backlight.h"
 #include "hal/display.h"
 #include "pages/pages.h"
 #include "services/bambu.h"
@@ -18,6 +19,7 @@ void setup() {
   Serial.begin(921600);
   settings_load();
   display_begin();
+  backlight_begin();
   theme::apply(lv_display_get_default());
   pages_register_all();
   shell_create();
@@ -35,6 +37,7 @@ void loop() {
   companion_link_loop();
   moonraker_loop();
   bambu_loop();
+  backlight_loop();
   display_loop();
   delay(5);
 }

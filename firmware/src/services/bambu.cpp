@@ -18,7 +18,7 @@ constexpr uint32_t kQuietMs = 330000;       // no report this long: ask for a pu
 constexpr uint32_t kAnswerMs = 30000;       // pushall unanswered this long: printer is off
 
 esp_mqtt_client_handle_t g_client = nullptr;
-char* g_buf = nullptr;  // allocated once, kept for the life of the firmware
+char* g_buf = nullptr;  // kMsgBuf, allocated only while a Bambu account is set up
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Shared with the MQTT task (under g_mux).
@@ -147,7 +147,6 @@ void schedule_retry() {
 void bambu_begin() {
   bambu_reset(g_shared);
   bambu_reset(g_state);
-  if (!g_buf) g_buf = static_cast<char*>(malloc(kMsgBuf));
   bambu_reconfigure();
 }
 
@@ -157,6 +156,10 @@ void bambu_reconfigure() {
   g_retry_ms = kRetryMinMs;
   g_retry_at = 0;
   g_pushall_at = 0;
+  if (!configured() && g_buf) {  // the heap is tight: hold the buffer only while signed in
+    free(g_buf);
+    g_buf = nullptr;
+  }
   portENTER_CRITICAL(&g_mux);
   bambu_reset(g_shared);
   g_shared.phase = configured() ? BambuPhase::Offline : BambuPhase::NotSetUp;
@@ -166,6 +169,7 @@ void bambu_reconfigure() {
 
 void bambu_loop() {
   const uint32_t now = millis();
+  if (configured() && !g_buf) g_buf = static_cast<char*>(malloc(kMsgBuf));
   if (configured() && g_buf) {
     if (g_auth_failed) {
       // Token rejected: say so and wait for the companion to push a new one.

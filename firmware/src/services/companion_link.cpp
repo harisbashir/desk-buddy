@@ -14,8 +14,10 @@
 #include "hal/display.h"
 #include "pairing.h"
 #include "protocol.h"
+#include "hal/backlight.h"
 #include "services/bambu.h"
 #include "services/moonraker.h"
+#include "services/ota.h"
 #include "services/settings.h"
 
 namespace {
@@ -113,6 +115,7 @@ void publish_link() {
   g_link.usb = g_session.transport == Transport::Usb;
   g_link.pair_code = g_pair.code;
   g_link.pair_deadline_ms = g_pair.deadline_ms;
+  if (g_pair.code) backlight_activity();  // the code must be readable
   bus_publish(Topic::Link, &g_link);
 }
 
@@ -139,6 +142,16 @@ void send_state() {
   send_raw(buf);
 }
 
+uint32_t g_restart_at = 0;
+
+// Sent after ota_begin and after every chunk: the companion sends the next
+// chunk only when it sees this, so the link's event queue never overflows.
+void send_ota_progress() {
+  char buf[64];
+  snprintf(buf, sizeof buf, R"({"t":"ota_progress","pct":%d})", ota_percent());
+  send_raw(buf);
+}
+
 void clear_pairing() {
   g_pair = Pairing{};
 }
@@ -160,6 +173,7 @@ void start_session(Transport t, uint32_t client) {
 }
 
 void end_session() {
+  ota_abort();
   if (g_session.transport == Transport::Ws) g_ws->close(g_session.client);
   g_session = Session{};
   clear_pairing();
@@ -194,7 +208,7 @@ void apply_config(const ConfigMsg& c) {
   }
   if (c.has_brightness) {
     s.brightness = c.brightness;
-    display_set_backlight(c.brightness);
+    backlight_set_level(c.brightness);
   }
   if (c.has_idle_dim) s.idle_dim_s = c.idle_dim_s;
   settings_save();
@@ -253,7 +267,26 @@ void handle_text(const char* json, size_t len) {
     case MsgType::Media: bus_publish(Topic::Media, &g_msg.media); break;
     case MsgType::Apps: bus_publish(Topic::Apps, &g_msg.apps); break;
     case MsgType::Config: apply_config(g_msg.config); break;
-    default: send_error("bad_message"); break;  // includes OTA until the OTA service exists
+    case MsgType::OtaBegin:
+      // Wi-Fi only: binary frames are not carried over serial.
+      if (g_session.transport != Transport::Ws ||
+          !ota_begin_session(g_msg.ota_begin.size, g_msg.ota_begin.sha256)) {
+        send_error("bad_message");
+        break;
+      }
+      send_ota_progress();
+      break;
+    case MsgType::OtaEnd:
+      if (!ota_finish()) {
+        send_error("bad_message");
+        break;
+      }
+      send_raw(R"({"t":"ota_done"})");
+      g_restart_at = millis() + 500;  // let the reply leave before rebooting
+      break;
+    default:
+      send_error("bad_message");
+      break;
   }
 }
 
@@ -274,6 +307,11 @@ void handle_binary(const uint8_t* data, size_t len) {
   }
   FrameHeader h;
   if (!protocol_frame_header(data, len, h)) return;
+  if (h.kind == FrameKind::OtaChunk) {
+    if (h.payload_len <= 4096 && ota_write(h.id, h.payload, h.payload_len)) send_ota_progress();
+    else send_error("bad_message");
+    return;
+  }
   if (h.kind == FrameKind::Art && h.payload_len == size_t(kArtSize) * kArtSize * 2) {
     if (write_file("/art/current.bin", h.payload, h.payload_len)) {
       ImageReady img{h.id};
@@ -303,6 +341,7 @@ void handle_event(const Event& ev) {
       return;
     case EvKind::Disconnect:
       if (g_session.transport == Transport::Ws && g_session.client == ev.client) {
+        ota_abort();
         g_session = Session{};
         clear_pairing();
         publish_link();
@@ -392,7 +431,7 @@ void companion_link_loop() {
   // prompt); they give way to any newcomer and close with the TCP connection.
   bool watched = g_session.authed || g_session.transport == Transport::Usb;
   if (watched && !g_pair.code && now - g_session.last_rx_ms > kIdleTimeoutMs) {
-    log_i("companion idle for %lus, dropping session", static_cast<unsigned long>(kIdleTimeoutMs / 1000));
+    log_w("companion idle for %lus, dropping session", static_cast<unsigned long>(kIdleTimeoutMs / 1000));
     end_session();
   }
   static uint32_t last_state = 0;
@@ -401,6 +440,7 @@ void companion_link_loop() {
     send_state();
   }
   if (g_ws) g_ws->cleanupClients(2);
+  if (g_restart_at && static_cast<int32_t>(now - g_restart_at) >= 0) ESP.restart();
 }
 
 bool companion_send_cmd(const char* cmd, int32_t arg) {

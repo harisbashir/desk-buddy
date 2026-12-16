@@ -20,7 +20,7 @@ Settings& settings() { return g_settings; }
 void settings_load() {
   memset(&g_settings, 0, sizeof(g_settings));
   g_settings.brightness = 200;
-  g_settings.idle_dim_s = 120;
+  g_settings.idle_dim_s = 300;
   Preferences p;
   if (!p.begin(kNs, false)) return;  // read-write so the namespace exists
   get_str(p, "mr_url", g_settings.moonraker_url, sizeof(g_settings.moonraker_url));

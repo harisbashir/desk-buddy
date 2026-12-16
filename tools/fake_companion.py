@@ -13,6 +13,11 @@ Commands:
   demo                       three apps, a long track with generated art, random stats;
                              answers media commands the way a real PC would
   listen                     authenticate and print what the board sends
+  ota FIRMWARE.bin [--corrupt]
+                             send a firmware update (Wi-Fi only); --corrupt flips
+                             one byte after hashing, so the board must reject it
+  soak [--cycles 100]        connect, authenticate, send new album art, disconnect,
+                             repeatedly; prints the board's free heap each cycle
 
 --moonraker URL sends a config message with the printer address after auth.
 
@@ -34,7 +39,8 @@ import threading
 from pathlib import Path
 
 KEY_FILE = Path.home() / ".config" / "desk-buddy" / "fake_companion.json"
-KIND_ART, KIND_ICON = 0x01, 0x02
+KIND_ART, KIND_ICON, KIND_OTA = 0x01, 0x02, 0x03
+OTA_CHUNK = 4096
 
 
 def mac_for(key: bytes, nonce: str) -> str:
@@ -86,6 +92,9 @@ class WsLink:
 
     async def send_binary(self, data: bytes):
         await self.ws.send(data)
+
+    async def close(self):
+        await self.ws.close()
 
     async def recv(self):
         while True:
@@ -254,7 +263,85 @@ async def run_demo(link):
     return state
 
 
+async def recv_quiet(link, *types, timeout=20):
+    while True:
+        msg = await asyncio.wait_for(link.recv(), timeout)
+        if msg.get("t") in types or msg.get("t") == "error":
+            return msg
+
+
+async def send_chunk(link, data, tries=5):
+    """Send one OTA chunk and wait for its ack. The board's WebSocket stack
+    occasionally loses a fragment of a large frame, so a chunk with no ack is
+    sent again; the board acknowledges a repeat of its last chunk without
+    writing it twice."""
+    for _ in range(tries):
+        await link.send_binary(data)
+        try:
+            return await recv_quiet(link, "ota_progress", timeout=3)
+        except asyncio.TimeoutError:
+            print("  no ack, resending chunk")
+    sys.exit("board stopped acknowledging chunks")
+
+
+async def run_ota(link, path, corrupt):
+    image = bytearray(Path(path).read_bytes())
+    digest = hashlib.sha256(image).hexdigest()
+    if corrupt:
+        image[len(image) // 2] ^= 0xFF
+    print(f"sending {len(image)} bytes, sha256 {digest}{' (corrupted)' if corrupt else ''}")
+    await link.send({"t": "ota_begin", "size": len(image), "sha256": digest})
+    reply = await recv_quiet(link, "ota_progress")
+    if reply.get("t") != "ota_progress":
+        sys.exit(f"board refused: {reply}")
+    shown = -1
+    for off in range(0, len(image), OTA_CHUNK):
+        reply = await send_chunk(link, frame(KIND_OTA, off, bytes(image[off:off + OTA_CHUNK])))
+        if reply.get("t") != "ota_progress":
+            sys.exit(f"board stopped the update at {off}: {reply}")
+        if reply["pct"] // 10 != shown:
+            shown = reply["pct"] // 10
+            print(f"  {reply['pct']}%")
+    await link.send({"t": "ota_end"})
+    reply = await recv_quiet(link, "ota_done")
+    print("<-", json.dumps(reply))
+    if reply.get("t") != "ota_done":
+        sys.exit(1)
+    print("board is restarting into the new firmware")
+
+
+async def run_soak(args):
+    heaps = []
+    for i in range(args.cycles):
+        link = WsLink(args.host, args.port)
+        await link.open()
+        hello = await recv_quiet(link, "hello")
+        await link.send({"t": "hello", "v": 1, "client": "fake_companion", "ver": "0.0.0"})
+        await link.send({"t": "auth", "mac": mac_for(load_key(), hello["nonce"])})
+        if (await recv_quiet(link, "auth_ok")).get("t") != "auth_ok":
+            sys.exit("unauthorized: run 'pair' first")
+        state = await recv_quiet(link, "state")
+        heaps.append(state["heap"])
+        art_id = random.randint(1, 2**31)
+        img = demo_art().rotate(i * 7)
+        await link.send_binary(frame(KIND_ART, art_id, rgb565(img)))
+        await link.send({"t": "media", "title": f"Soak {i + 1}", "artist": "fake_companion", "app": "Spotify",
+                         "playing": True, "position": 0, "duration": 200, "volume": 40, "art_id": art_id})
+        await link.send(random_stats())
+        await asyncio.sleep(1.0)
+        await link.close()
+        await asyncio.sleep(0.5)
+        print(f"cycle {i + 1:3d}: free heap {state['heap']}")
+    # The first cycles warm caches (LittleFS, LVGL image); compare from cycle 5.
+    base = heaps[min(4, len(heaps) - 1)]
+    drift = base - heaps[-1]
+    print(f"start {base}, end {heaps[-1]}, min {min(heaps)}, drift {drift} bytes")
+    print("PASS" if drift <= 4096 else "FAIL: heap fell more than 4 KB")
+
+
 async def run(args):
+    if args.cmd == "soak":
+        return await run_soak(args)
     link = SerialLink(args.serial) if args.serial else WsLink(args.host, args.port)
     await link.open()
     hello = await handshake(link)
@@ -265,6 +352,9 @@ async def run(args):
         await pair(link, hello)
     else:
         await auth(link, hello, getattr(args, "wrong_key", False))
+
+    if args.cmd == "ota":
+        return await run_ota(link, args.firmware, args.corrupt)
 
     if args.moonraker is not None:
         await link.send({"t": "config", "moonraker": {"url": args.moonraker, "key": args.moonraker_key}})
@@ -329,6 +419,11 @@ def main():
     ap.add_argument("--demo", action="store_true", required=True)
     sub.add_parser("demo")
     sub.add_parser("listen")
+    o = sub.add_parser("ota")
+    o.add_argument("firmware")
+    o.add_argument("--corrupt", action="store_true")
+    sk = sub.add_parser("soak")
+    sk.add_argument("--cycles", type=int, default=100)
     args = p.parse_args()
     try:
         asyncio.run(run(args))

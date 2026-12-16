@@ -157,9 +157,12 @@ stores for it (an empty string clears a field). Stored in NVS.
 ```
 
 Between the two the companion sends binary frames of kind `0x03`. The board
-replies `{"t":"ota_progress","pct":42}` and finally `{"t":"ota_done"}` before
-rebooting, or `{"t":"error","code":"bad_message"}` if the size or SHA-256
-does not match (the old firmware keeps running).
+replies `{"t":"ota_progress","pct":42}` to `ota_begin` and to every chunk; the
+companion sends the next chunk only after that reply (one chunk in flight).
+After `ota_end` the board replies `{"t":"ota_done"}` and reboots about 0.5 s
+later, or `{"t":"error","code":"bad_message"}` if a chunk is out of order or
+the size or SHA-256 does not match (the old firmware keeps running). Updates
+run over Wi-Fi only. A session that drops mid-update aborts it.
 
 ## Board → companion
 

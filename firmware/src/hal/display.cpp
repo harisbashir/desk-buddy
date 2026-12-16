@@ -4,6 +4,7 @@
 #include <Preferences.h>
 
 #include "hal/lgfx_device.h"
+#include "hal/backlight.h"
 #include "hal/touch_cal.h"
 
 namespace {
@@ -26,7 +27,12 @@ void flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
 
 void touch_cb(lv_indev_t*, lv_indev_data_t* data) {
   uint16_t x, y;
-  if (g_tft.getTouch(&x, &y)) {
+  const bool pressed = g_tft.getTouch(&x, &y);
+  if (backlight_touch(pressed)) {  // the tap that wakes a dimmed screen
+    data->state = LV_INDEV_STATE_RELEASED;
+    return;
+  }
+  if (pressed) {
     data->point.x = x;
     data->point.y = y;
     data->state = LV_INDEV_STATE_PRESSED;
