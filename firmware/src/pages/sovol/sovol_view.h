@@ -1,6 +1,6 @@
 #pragma once
-// Sovol control view: pushed from the Printers page. Header (back, segmented
-// control) over a scrolling tab body. Tabs build their widgets on show and
+// Sovol control view: pushed from the Printers page. Header (back, E-Stop
+// hold button, ⋯ menu), segmented control over a scrolling tab body. Tabs build their widgets on show and
 // drop them on hide, so only one tab's objects exist at a time.
 #include <lvgl.h>
 
@@ -31,3 +31,6 @@ struct SovolTab {
 };
 extern const SovolTab kTabStatus;
 extern const SovolTab kTabTemps;
+extern const SovolTab kTabMove;
+extern const SovolTab kTabMacros;
+extern const SovolTab kTabFiles;

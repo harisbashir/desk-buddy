@@ -7,27 +7,18 @@
 #include "ui/shell.h"
 #include "ui/theme.h"
 #include "ui/widgets/banner.h"
+#include "ui/widgets/confirm_sheet.h"
+#include "ui/widgets/hold_button.h"
 #include "ui/widgets/state_view.h"
 
 namespace {
-
-// Move / Macros / Files land with the safety-checked motion tabs.
-void placeholder_create(lv_obj_t* body) {
-  lv_obj_t* l = sv_label(body, &db_font_body, theme::secondary(), "Coming soon.");
-  lv_obj_set_width(l, LV_PCT(100));
-}
-void noop_update(const SovolState&) {}
-void noop_destroy() {}
-const SovolTab kTabMove{"Move", placeholder_create, noop_update, noop_destroy};
-const SovolTab kTabMacros{"Macros", placeholder_create, noop_update, noop_destroy};
-const SovolTab kTabFiles{"Files", placeholder_create, noop_update, noop_destroy};
 
 const SovolTab* const kTabs[] = {&kTabStatus, &kTabTemps, &kTabMove, &kTabMacros, &kTabFiles};
 constexpr int kTabCount = sizeof kTabs / sizeof kTabs[0];
 constexpr int kHeaderH = 40, kSegH = 40, kBodyY = kHeaderH + kSegH + 8;
 
 lv_obj_t* g_view = nullptr;
-lv_obj_t* g_phase = nullptr;
+lv_obj_t* g_menu = nullptr;  // ⋯ popover backdrop on the top layer
 lv_obj_t* g_segs[kTabCount] = {};
 lv_obj_t* g_body = nullptr;
 lv_obj_t* g_state = nullptr;
@@ -38,32 +29,69 @@ int g_state_kind = -1;
 
 void select_tab(int index);
 
+void close_menu() {
+  if (g_menu) lv_obj_delete(g_menu);
+  g_menu = nullptr;
+}
+
 void on_back(lv_event_t*) { shell_pop(); }
+
+// Works in any Klipper state (that's when it's needed), so only the link is checked.
+void on_estop(void*) {
+  if (moonraker_call("printer.emergency_stop", "{}")) {
+    banner_show("Emergency stop sent", theme::destructive(), 5000);
+  } else {
+    banner_show("Printer isn't connected", theme::destructive(), 4000);
+  }
+}
+
+void on_restart_confirmed(void*) {
+  if (!moonraker_call("printer.firmware_restart", "{}")) banner_show("Printer isn't connected", theme::destructive(), 4000);
+}
+
+void on_restart(lv_event_t*) {
+  close_menu();
+  confirm_sheet_show("Restart Firmware?", "Klipper and the printer's board restart. A running print stops.",
+                     "Restart", true, on_restart_confirmed, nullptr);
+}
+
+void on_menu_backdrop(lv_event_t* e) {
+  if (lv_event_get_target(e) == lv_event_get_current_target(e)) close_menu();
+}
+
+void on_more(lv_event_t*) {
+  if (g_menu) return;
+  g_menu = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(g_menu);
+  lv_obj_set_size(g_menu, LV_PCT(100), LV_PCT(100));
+  lv_obj_add_flag(g_menu, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(g_menu, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(g_menu, on_menu_backdrop, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* card = lv_obj_create(g_menu);
+  lv_obj_remove_style_all(card);
+  lv_obj_add_style(card, theme::card_style(), 0);
+  lv_obj_set_style_bg_color(card, theme::control(), 0);
+  lv_obj_set_style_pad_all(card, 4, 0);
+  lv_obj_set_style_shadow_width(card, 16, 0);
+  lv_obj_set_style_shadow_opa(card, LV_OPA_60, 0);
+  lv_obj_set_size(card, 180, LV_SIZE_CONTENT);
+  lv_obj_align(card, LV_ALIGN_TOP_RIGHT, -theme::kGap, kHeaderH);
+  lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* item = sv_button(card, ICON_REFRESH, "Firmware Restart", theme::control(), on_restart);
+  lv_obj_set_width(item, LV_PCT(100));
+  lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+}
 
 void on_seg(lv_event_t* e) { select_tab(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)))); }
 
 void on_view_deleted(lv_event_t*) {
   if (g_tab >= 0) kTabs[g_tab]->destroy();
-  g_view = g_phase = g_body = g_state = nullptr;
+  close_menu();
+  g_view = g_body = g_state = nullptr;
   memset(g_segs, 0, sizeof g_segs);
   g_tab = -1;
   g_state_kind = -1;
   banner_hide();
-}
-
-const char* phase_text(const SovolState& s) {
-  if (!s.configured) return "Not set up";
-  switch (s.printer.phase) {
-    case PrintPhase::Offline: return "Offline";
-    case PrintPhase::Startup: return "Starting";
-    case PrintPhase::Error: return "Error";
-    case PrintPhase::Standby: return "Ready";
-    case PrintPhase::Printing: return "Printing";
-    case PrintPhase::Paused: return "Paused";
-    case PrintPhase::Complete: return "Finished";
-    case PrintPhase::Cancelled: return "Cancelled";
-  }
-  return "";
 }
 
 void update_state_view(const SovolState& s) {
@@ -91,7 +119,6 @@ void update_state_view(const SovolState& s) {
 
 void render(const SovolState& s) {
   if (!g_view) return;
-  sv_text(g_phase, phase_text(s));
   update_state_view(s);
   if (g_tab >= 0) kTabs[g_tab]->update(s);
 }
@@ -215,10 +242,11 @@ void sovol_view_open() {
   lv_obj_add_event_cb(g_view, on_view_deleted, LV_EVENT_DELETE, nullptr);
   shell_push(g_view);
 
-  // Header: back to Printers, phase on the right.
+  // Header: back to Printers on the left; E-Stop and ⋯ on the right.
   lv_obj_t* back = lv_obj_create(g_view);
   lv_obj_remove_style_all(back);
-  lv_obj_set_size(back, 120, kHeaderH);
+  lv_obj_set_size(back, LV_SIZE_CONTENT, kHeaderH);
+  lv_obj_set_style_pad_right(back, 8, 0);
   lv_obj_set_pos(back, 0, 0);
   lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(back, LV_OBJ_FLAG_SCROLLABLE);
@@ -235,8 +263,15 @@ void sovol_view_open() {
   lv_obj_set_style_text_font(bl, &db_font_body, 0);
   lv_label_set_text(bl, "Printers");
 
-  g_phase = sv_label(g_view, &db_font_headline, theme::label());
-  lv_obj_align(g_phase, LV_ALIGN_TOP_RIGHT, -12, 10);
+  // ⋯ (Firmware Restart) at the edge, hold-to-stop beside it: away from Back.
+  lv_obj_t* more = sv_button(g_view, ICON_MORE, nullptr, theme::control(), on_more);
+  lv_obj_set_style_pad_hor(more, 0, 0);
+  lv_obj_set_size(more, theme::kTouchMin, theme::kTouchMin - 4);
+  lv_obj_align(more, LV_ALIGN_TOP_RIGHT, -theme::kGap, 2);
+  lv_obj_t* stop = hold_button_create(g_view, "E-Stop", 1500, on_estop, nullptr, ICON_STOP,
+                                      "Hold for 1.5 s to stop the printer");
+  lv_obj_set_height(stop, theme::kTouchMin - 4);
+  lv_obj_align_to(stop, more, LV_ALIGN_OUT_LEFT_MID, -theme::kGap, 0);
 
   // Segmented control.
   lv_obj_t* seg = lv_obj_create(g_view);
