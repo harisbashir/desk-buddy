@@ -4,6 +4,7 @@
 #include "hal/display.h"
 #include "pages/pages.h"
 #include "services/companion_link.h"
+#include "services/moonraker.h"
 #include "services/settings.h"
 #include "services/wifi_setup.h"
 #include "ui/device_sheet.h"
@@ -37,6 +38,7 @@ void setup() {
   wifi_setup_begin();
   pair_sheet_init();
   companion_link_begin();
+  moonraker_begin();
 #ifdef DB_DEMO
   lv_timer_create(demo_tick, 500, nullptr);
 #endif
@@ -46,6 +48,7 @@ void setup() {
 void loop() {
   wifi_setup_loop();
   companion_link_loop();
+  moonraker_loop();
   display_loop();
   delay(5);
 }

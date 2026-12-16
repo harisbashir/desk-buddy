@@ -10,9 +10,11 @@ Commands:
   stats [--random]           stream PC stats once a second
   media --title T [--artist A] [--art img.png] [--paused]
   apps --demo                send three launcher slots with generated icons
-  demo                       six apps, a long track with generated art, random stats;
+  demo                       three apps, a long track with generated art, random stats;
                              answers media commands the way a real PC would
   listen                     authenticate and print what the board sends
+
+--moonraker URL sends a config message with the printer address after auth.
 
 After any command the session stays open, sends stats once a second so the
 board keeps it, and prints commands from the board. Ctrl+C to quit.
@@ -264,6 +266,9 @@ async def run(args):
     else:
         await auth(link, hello, getattr(args, "wrong_key", False))
 
+    if args.moonraker is not None:
+        await link.send({"t": "config", "moonraker": {"url": args.moonraker, "key": args.moonraker_key}})
+
     if args.cmd == "media":
         await send_media(link, args)
     elif args.cmd == "apps":
@@ -306,6 +311,9 @@ def main():
     p.add_argument("--host", default="desk-buddy.local")
     p.add_argument("--port", type=int, default=81)
     p.add_argument("--serial", help="use USB serial instead of Wi-Fi, e.g. /dev/ttyUSB0")
+    p.add_argument("--moonraker", metavar="URL", help="after auth, send config with this Moonraker URL "
+                   "(e.g. http://printer.local:7125; an empty string clears it)")
+    p.add_argument("--moonraker-key", default="", help="optional Moonraker API key")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("pair")
     a = sub.add_parser("auth")

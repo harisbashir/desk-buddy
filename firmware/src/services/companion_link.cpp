@@ -14,6 +14,7 @@
 #include "hal/display.h"
 #include "pairing.h"
 #include "protocol.h"
+#include "services/moonraker.h"
 #include "services/settings.h"
 
 namespace {
@@ -177,6 +178,10 @@ void apply_config(const ConfigMsg& c) {
   if (c.has_moonraker) {
     memcpy(s.moonraker_url, c.moonraker_url, sizeof s.moonraker_url);
     memcpy(s.moonraker_key, c.moonraker_key, sizeof s.moonraker_key);
+  }
+  if (c.has_moonraker) {
+    settings_save();
+    moonraker_reconfigure();
   }
   if (c.has_bambu) {
     memcpy(s.bambu_token, c.bambu_token, sizeof s.bambu_token);
