@@ -1,0 +1,53 @@
+namespace DeskBuddy.Protocol;
+
+// Protocol v1 (docs/protocol.md). Records mirror the firmware parser in
+// firmware/lib/core/protocol.{h,cpp}; change both together.
+
+public static class ProtocolInfo
+{
+    public const int Version = 1;
+}
+
+// ---- companion → board -------------------------------------------------------
+
+public sealed record PcStats(float CpuLoad, float? CpuTemp, float GpuLoad, float? GpuTemp,
+    uint RamUsedMb, uint RamTotalMb, uint VramUsedMb, uint VramTotalMb, string GpuName);
+
+public sealed record MediaInfo(string Title, string Artist, string App, bool Playing,
+    int PositionS, int DurationS, byte Volume, uint ArtId)
+{
+    public static readonly MediaInfo Nothing = new("", "", "", false, 0, 0, 0, 0);
+}
+
+public sealed record AppSlot(byte Slot, string Name, uint IconId);
+
+public sealed record AppsMessage(IReadOnlyList<AppSlot> Apps);
+
+/// <summary>Region is "global" or "china" in the companion; sent as "us" / "cn".</summary>
+public sealed record BambuConfig(string Token, string Uid, string Serial, string Region);
+
+public sealed record BoardConfig(string? MoonrakerUrl, string? MoonrakerKey, BambuConfig? Bambu,
+    byte? Brightness, ushort? IdleDimS);
+
+public sealed record ClientHello(string Client, string Ver);
+public sealed record AuthRequest(string Mac);
+public sealed record PairRequest(string Client);
+public sealed record PairConfirm(string Nonce, string Mac);
+public sealed record OtaBegin(uint Size, string Sha256);
+public sealed record OtaEnd;
+
+// ---- board → companion -------------------------------------------------------
+
+public sealed record Command(string Cmd, int? Slot, int? Value);
+
+public abstract record IncomingMessage;
+public sealed record HelloMessage(string Nonce, int Version, string Fw, bool Paired) : IncomingMessage;
+public sealed record AuthOkMessage : IncomingMessage;
+public sealed record PairedMessage : IncomingMessage;
+public sealed record PairCodeMessage(int Digits, int ExpiresS) : IncomingMessage;
+public sealed record CmdMessage(Command Command) : IncomingMessage;
+public sealed record StateMessage(string Fw, int Rssi, uint UptimeS, uint Heap) : IncomingMessage;
+public sealed record OtaProgressMessage(int Pct) : IncomingMessage;
+public sealed record OtaDoneMessage : IncomingMessage;
+public sealed record ErrorMessage(string Code) : IncomingMessage;
+public sealed record UnknownMessage(string? Type) : IncomingMessage;
