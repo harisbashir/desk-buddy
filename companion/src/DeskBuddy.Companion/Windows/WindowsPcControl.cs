@@ -142,18 +142,34 @@ public sealed class WindowsPcControl : IPcControl, IDisposable
 
     public void Screenshot() => OpenAsUser("ms-screenclip:");
 
-    /// <summary>Spotify (desktop or Store version, which both register spotify:), else Windows' Media Player.</summary>
+    /// <summary>Spotify (desktop or Store version), else Windows' Media Player.</summary>
     public void OpenMusicApp() => OpenAsUser(HasUriHandler("spotify") ? "spotify:" : "mswindowsmusic:");
 
+    /// <summary>
+    /// Asks Windows whether anything handles the scheme: a desktop app (registry) or a packaged
+    /// Store app (declared in its manifest, so it has no classic HKCR key).
+    /// </summary>
     static bool HasUriHandler(string scheme)
     {
-        try
+        foreach (var what in new[] { AssocStrExecutable, AssocStrAppId })
         {
-            using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(scheme);
-            return key?.GetValue("URL Protocol") is not null;
+            uint len = 0;
+            try
+            {
+                if (AssocQueryString(AssocFIsProtocol | AssocFNoTruncate, what, scheme, null, null, ref len) is 0 or 1 && len > 1)
+                    return true;
+            }
+            catch (Exception) { }
         }
-        catch (Exception) { return false; }
+        return false;
     }
+
+    const uint AssocFNoTruncate = 0x20, AssocFIsProtocol = 0x1000;
+    const uint AssocStrExecutable = 2, AssocStrAppId = 21;
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryString(uint flags, uint str, string assoc, string? extra,
+        [Out] System.Text.StringBuilder? output, ref uint length);
 
     static void OpenAsUser(string uri)
     {

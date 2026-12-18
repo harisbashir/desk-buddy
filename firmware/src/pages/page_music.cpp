@@ -47,7 +47,9 @@ lv_obj_t* g_pos = nullptr;
 lv_obj_t* g_dur = nullptr;
 lv_obj_t* g_play_icon = nullptr;
 lv_obj_t* g_volume = nullptr;
+lv_obj_t* g_mute_btn = nullptr;
 lv_obj_t* g_mute_icon = nullptr;
+lv_obj_t* g_vol_hi = nullptr;
 lv_obj_t* g_open_pill = nullptr;  // "Open music app", over the "Nothing playing" message
 lv_obj_t* g_open_btn = nullptr;   // the same while something plays, beside the transport
 lv_obj_t* g_state = nullptr;
@@ -152,7 +154,7 @@ void render_state() {
     snprintf(text, sizeof text, "Connecting to your PC\xE2\x80\xA6");
     vs = ViewState::Connecting;
   } else if (!g_have_media || g_media.title[0] == '\0') {
-    snprintf(text, sizeof text, "Nothing playing\nStart music on your PC.");
+    snprintf(text, sizeof text, "Nothing playing");
     vs = ViewState::Connecting;  // opaque: no controls without a session
   } else {
     text[0] = '\0';
@@ -168,7 +170,14 @@ void render_state() {
   g_state_kind = static_cast<int>(vs);
   snprintf(g_state_text, sizeof g_state_text, "%s", text);
   state_view_set(g_state, vs, text);
-  lv_obj_move_foreground(g_open_pill);  // state_view_set raises the overlay
+  // state_view_set raises the overlay. With the PC connected but nothing playing, system
+  // volume and mute stay usable above it, along with the open-app pill.
+  if (pc_on && idle) {
+    lv_obj_move_foreground(g_mute_btn);
+    lv_obj_move_foreground(g_volume);
+    lv_obj_move_foreground(g_vol_hi);
+  }
+  lv_obj_move_foreground(g_open_pill);
 }
 
 void render_mute() {
@@ -298,15 +307,15 @@ void create(void* parent) {
   lv_obj_t* next = icon_button(48, ICON_NEXT, on_next, false, nullptr);
   lv_obj_set_pos(next, kMid + 28 + 24, 148);
 
-  lv_obj_t* mute = icon_button(40, ICON_VOLUME_LOW, on_mute, false, &g_mute_icon, &db_icons_20);
-  lv_obj_set_pos(mute, 2, 200);
+  g_mute_btn = icon_button(40, ICON_VOLUME_LOW, on_mute, false, &g_mute_icon, &db_icons_20);
+  lv_obj_set_pos(g_mute_btn, 2, 200);
   g_open_btn = icon_button(36, ICON_OPEN, on_open, false, nullptr, &db_icons_20);
   lv_obj_set_pos(g_open_btn, theme::kContentWidth - 36 - 2, 154);
   lv_obj_t* open_icon = lv_obj_get_child(g_open_btn, 0);
   lv_obj_set_style_text_color(open_icon, theme::secondary(), 0);
-  lv_obj_t* hi = label(g_root, &db_icons_20, theme::secondary());
-  lv_label_set_text(hi, ICON_VOLUME);
-  lv_obj_set_pos(hi, theme::kContentWidth - 12 - 20, 210);
+  g_vol_hi = label(g_root, &db_icons_20, theme::secondary());
+  lv_label_set_text(g_vol_hi, ICON_VOLUME);
+  lv_obj_set_pos(g_vol_hi, theme::kContentWidth - 12 - 20, 210);
   g_volume = lv_slider_create(g_root);
   lv_obj_set_size(g_volume, theme::kContentWidth - 2 * 46, 6);
   lv_obj_set_pos(g_volume, 46, 217);
