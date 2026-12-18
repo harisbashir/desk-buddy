@@ -3,8 +3,8 @@
 // --key reads {"key":"<hex>"} (the format tools/fake_companion.py stores); without it the harness
 // asks to pair and reads the code from stdin. The key is never written back.
 using System.Text.Json;
-using DeskBuddy.Core;
-using DeskBuddy.Protocol;
+using DeskYolk.Core;
+using DeskYolk.Protocol;
 
 string? keyFile = null, address = null, serial = null;
 int seconds = 20;

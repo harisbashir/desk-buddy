@@ -45,7 +45,7 @@ jobs:
           cp .pio/build/cyd/bootloader.bin .pio/build/cyd/partitions.bin .pio/build/cyd/firmware.bin ../out/firmware/
           cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin ../out/firmware/
           python ~/.platformio/packages/tool-esptoolpy/esptool.py --chip esp32 merge_bin \
-            -o ../out/desk-buddy-full.bin --flash_mode dio --flash_freq 40m --flash_size 4MB \
+            -o ../out/deskyolk-full.bin --flash_mode dio --flash_freq 40m --flash_size 4MB \
             0x1000 ../out/firmware/bootloader.bin 0x8000 ../out/firmware/partitions.bin \
             0xe000 ../out/firmware/boot_app0.bin 0x10000 ../out/firmware/firmware.bin
       - uses: actions/upload-artifact@v4
@@ -62,13 +62,13 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: >
-          dotnet publish companion/src/DeskBuddy.Companion -c Release -r win-x64 --self-contained
+          dotnet publish companion/src/DeskYolk.Companion -c Release -r win-x64 --self-contained
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:Version=${{ needs.version.outputs.version }} -o out --nologo
       - uses: actions/upload-artifact@v4
         with:
           name: companion
-          path: out/DeskBuddy.exe
+          path: out/DeskYolk.exe
 
   release:
     needs: [version, firmware, companion]
@@ -79,13 +79,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+      # Apps from before the rename update themselves by downloading DeskBuddy.exe: ship the same exe under
+      # that name too, so they move to DeskYolk (Install.Legacy carries their settings over).
+      - run: cp dist/companion/DeskYolk.exe dist/companion/DeskBuddy.exe
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
+            dist/companion/DeskYolk.exe
             dist/companion/DeskBuddy.exe
             dist/firmware/firmware/firmware.bin
-            dist/firmware/desk-buddy-full.bin
+            dist/firmware/deskyolk-full.bin
 
   pages:
     needs: [version, firmware]

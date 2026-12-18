@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\DeskBuddy.Core\DeskBuddy.Core.csproj" />
+    <ProjectReference Include="..\..\src\DeskYolk.Core\DeskYolk.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-# Desk Buddy
+# DeskYolk
 
 A touchscreen desk companion built on the ESP32 "Cheap Yellow Display" (ESP32-2432S028, 2.8" 320×240).
 
@@ -12,23 +12,23 @@ Plugged into the PC it talks over USB; unplug it and carry it to another room an
 
 ## Install
 
-**1. Flash the board.** Open the [web installer](https://harisbashir.github.io/desk-buddy/) in Chrome or Edge, plug the CYD in with a USB-C data cable, click **Connect & Install** and pick its serial port. Re-installing keeps Wi-Fi and pairing. (Without a browser: `esptool.py --chip esp32 write_flash 0x0 desk-buddy-full.bin` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest); this full image also wipes saved settings.)
+**1. Flash the board.** Open the [web installer](https://harisbashir.github.io/deskyolk/) in Chrome or Edge, plug the CYD in with a USB-C data cable, click **Connect & Install** and pick its serial port. Re-installing keeps Wi-Fi and pairing. (Without a browser: `esptool.py --chip esp32 write_flash 0x0 deskyolk-full.bin` from the [latest release](https://github.com/harisbashir/deskyolk/releases/latest); this full image also wipes saved settings.)
 
-**2. Join Wi-Fi.** On first boot Desk Buddy shows a Wi-Fi setup screen. Join the `DeskBuddy-Setup` network on your phone; a setup page opens where you pick your home network.
+**2. Join Wi-Fi.** On first boot DeskYolk shows a Wi-Fi setup screen. Join the `DeskYolk-Setup` network on your phone; a setup page opens where you pick your home network.
 
-**3. Install the Windows app.** Download `DeskBuddy.exe` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest) and run it. Windows SmartScreen may warn about an unrecognised app because it isn't code-signed: choose **More info › Run anyway**. It copies itself to `%LOCALAPPDATA%\DeskBuddy`, adds itself to the Start menu, starts with Windows and lives in the tray. It asks for admin rights each time it starts (choose **Yes**) so it can read CPU temperature and fan speeds; choose **No** and everything else still works.
+**3. Install the Windows app.** Download `DeskYolk.exe` from the [latest release](https://github.com/harisbashir/deskyolk/releases/latest) and run it. Windows SmartScreen may warn about an unrecognised app because it isn't code-signed: choose **More info › Run anyway**. It copies itself to `%LOCALAPPDATA%\DeskYolk`, adds itself to the Start menu, starts with Windows and lives in the tray. It asks for admin rights each time it starts (choose **Yes**) so it can read CPU temperature and fan speeds; choose **No** and everything else still works.
 
-**4. Pair.** Desk Buddy shows a six-digit code; type it into the window the tray app opens. Done: stats, music and app buttons appear.
+**4. Pair.** DeskYolk shows a six-digit code; type it into the window the tray app opens. Done: stats, music and app buttons appear.
 
 **Settings** (double-click the tray icon): app buttons (up to six), your Moonraker address and optional API key, Bambu Lab sign-in (your password is never stored), brightness and dimming, and updates. **Check for Updates** on the Board tab updates both the app and the board's firmware (over USB or Wi-Fi).
 
-If the app can't find the board (some routers and firewalls block `desk-buddy.local`), enter the address Desk Buddy shows when you press and hold its side rail into Settings › Board › Address.
+If the app can't find the board (some routers and firewalls block `deskyolk.local`), enter the address DeskYolk shows when you press and hold its side rail into Settings › Board › Address.
 
 CPU temperature and fan speeds need admin rights and the free [PawnIO](https://pawnio.eu) driver. The first time it runs with admin rights the app offers to install PawnIO (or use **Install PawnIO** under Settings › Board › Sensors), then restarts; without it the board shows "—". Apps you launch from the board still start without admin rights.
 
 ## Releasing
 
-Bump `DB_VERSION` in `firmware/platformio.ini` (and `<Version>` in the companion project), then push a tag `vX.Y.Z` that matches. The `release` workflow builds `DeskBuddy.exe`, `firmware.bin` and `desk-buddy-full.bin`, publishes a GitHub Release and deploys the web installer to GitHub Pages (Settings › Pages › Source: GitHub Actions).
+Bump `DB_VERSION` in `firmware/platformio.ini` (and `<Version>` in the companion project), then push a tag `vX.Y.Z` that matches. The `release` workflow builds `DeskYolk.exe`, `firmware.bin` and `deskyolk-full.bin`, publishes a GitHub Release and deploys the web installer to GitHub Pages (Settings › Pages › Source: GitHub Actions).
 
 ## Layout
 

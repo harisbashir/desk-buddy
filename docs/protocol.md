@@ -1,15 +1,15 @@
-# Desk Buddy protocol v1
+# DeskYolk protocol v1
 
 The seam between the board and any companion. The firmware parser lives in
 `firmware/lib/core/protocol.{h,cpp}`; the Windows companion mirrors it in
-`companion/src/DeskBuddy.Protocol`. Change both together and bump `v` for
+`companion/src/DeskYolk.Protocol`. Change both together and bump `v` for
 breaking changes.
 
 ## Transports
 
 | Transport | Address | Framing |
 |---|---|---|
-| Wi-Fi | `ws://desk-buddy.local:81/ws` (mDNS service `_deskbuddy._tcp`, TXT `v=1`) | WebSocket text frames (JSON) and binary frames |
+| Wi-Fi | `ws://deskyolk.local:81/ws` (mDNS service `_deskyolk._tcp`, TXT `v=1`) | WebSocket text frames (JSON) and binary frames |
 | USB serial | CH340, 921600 baud | One JSON object per line (`\n`). Binary frames travel as base64 chunks (see below) |
 
 The companion prefers USB when the board's CH340 port is present and the board
@@ -63,7 +63,7 @@ new for every connection.
 `v` and the companion must fall back to it.
 
 ```json
-{"t":"hello","v":1,"client":"DeskBuddy Windows","ver":"0.1.0"}
+{"t":"hello","v":1,"client":"DeskYolk Windows","ver":"0.1.0"}
 ```
 
 ### auth (companion → board)
@@ -80,7 +80,7 @@ Reply: `{"t":"auth_ok"}` or `{"t":"error","code":"unauthorized"}`. On
 
 ### Pairing
 
-1. Companion → `{"t":"pair_request","client":"DeskBuddy Windows"}`.
+1. Companion → `{"t":"pair_request","client":"DeskYolk Windows"}`.
 2. Board shows a 6-digit code (100000–999999) on screen for 120 s and
    replies `{"t":"pair_code","digits":6,"expires_s":120}`. The code itself
    is never sent.

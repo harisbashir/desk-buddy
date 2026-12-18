@@ -51,7 +51,7 @@ void show(uint32_t code) {
 
     lv_obj_t* body = lv_label_create(g_sheet);
     lv_obj_set_style_text_color(body, theme::secondary(), 0);
-    lv_label_set_text(body, "Enter this code in Desk Buddy on your PC.");
+    lv_label_set_text(body, "Enter this code in DeskYolk on your PC.");
 
     g_expiry = lv_label_create(g_sheet);
     lv_obj_set_style_text_font(g_expiry, &db_font_caption, 0);

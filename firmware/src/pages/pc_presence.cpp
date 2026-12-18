@@ -42,7 +42,7 @@ bool pc_presence_connected() { return g_authed; }
 
 void pc_presence_waiting_text(uint32_t now, char* out, size_t len) {
   if (!g_stats.ever_seen()) {
-    snprintf(out, len, "Waiting for your PC\nOpen Desk Buddy on your PC.");
+    snprintf(out, len, "Waiting for your PC\nOpen DeskYolk on your PC.");
     return;
   }
   char ago[24];

@@ -202,7 +202,7 @@ void on_play(lv_event_t*) {
 
 void on_mute(lv_event_t*) {
   if (!pc_ctl_known()) {
-    banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
+    banner_show(pc_presence_connected() ? "Update DeskYolk on your PC" : "PC not connected", theme::control(), 2500);
     return;
   }
   if (!companion_send_cmd(pc_action_cmd(PcAction::Mute), -1)) banner_show("PC not connected", theme::control(), 2000);

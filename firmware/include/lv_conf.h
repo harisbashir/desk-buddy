@@ -1,4 +1,4 @@
-// LVGL 9 configuration for Desk Buddy. Unlisted options use LVGL defaults.
+// LVGL 9 configuration for DeskYolk. Unlisted options use LVGL defaults.
 #if 1
 #ifndef LV_CONF_H
 #define LV_CONF_H

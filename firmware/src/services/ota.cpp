@@ -81,7 +81,7 @@ void fail(const char* why) {
   show_overlay();
   lv_label_set_text(g_title, "Update Failed");
   lv_obj_add_flag(g_bar, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text_fmt(g_note, "Still on version %s. Try the update again from Desk Buddy on your PC.", DB_VERSION);
+  lv_label_set_text_fmt(g_note, "Still on version %s. Try the update again from DeskYolk on your PC.", DB_VERSION);
   if (g_hide_timer) lv_timer_delete(g_hide_timer);
   g_hide_timer = lv_timer_create(hide_overlay, 5000, nullptr);
 }

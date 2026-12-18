@@ -1,4 +1,4 @@
-// Apps page: up to six app launchers set up in Desk Buddy on the PC (top two
+// Apps page: up to six app launchers set up in DeskYolk on the PC (top two
 // rows), then six PC actions: mic, output, snip, lock, sleep and Wake-on-LAN.
 #include <Arduino.h>
 #include <lvgl.h>
@@ -144,8 +144,8 @@ void render_apps() {
     }
   }
   if (g_apps.count == 0) {
-    lv_label_set_text(g_no_apps, g_have_apps ? "Add apps in Desk Buddy on your PC, under Settings \xE2\x80\xBA Apps."
-                                             : "Apps you add in Desk Buddy on your PC show here.");
+    lv_label_set_text(g_no_apps, g_have_apps ? "Add apps in DeskYolk on your PC, under Settings \xE2\x80\xBA Apps."
+                                             : "Apps you add in DeskYolk on your PC show here.");
     lv_obj_remove_flag(g_no_apps, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(g_no_apps, LV_OBJ_FLAG_HIDDEN);
@@ -203,7 +203,7 @@ void on_action(lv_event_t* e) {
     return;
   }
   if (!g_pc_live) {
-    banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
+    banner_show(pc_presence_connected() ? "Update DeskYolk on your PC" : "PC not connected", theme::control(), 2500);
     return;
   }
   if (a == kMic && pc_ctl_known() && !pc_ctl_state().has_mic) {

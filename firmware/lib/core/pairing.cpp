@@ -8,6 +8,7 @@
 #endif
 
 namespace {
+// From the project's old name; kept so apps on either side of the rename still pair.
 constexpr char kAuthSuffix[] = "deskbuddy-v1";
 
 #ifdef DB_NATIVE
