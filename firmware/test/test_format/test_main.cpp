@@ -50,6 +50,29 @@ void test_temp_nan_dash() {
   TEST_ASSERT_EQUAL_STRING("\xE2\x80\x94", b);
 }
 
+void test_rpm_whole_number_or_dash() {
+  char b[16];
+  format_rpm(1249.6f, b, sizeof b);
+  TEST_ASSERT_EQUAL_STRING("1250", b);
+  format_rpm(NAN, b, sizeof b);
+  TEST_ASSERT_EQUAL_STRING("\xE2\x80\x94", b);
+}
+
+void test_fan_ring_scales_to_the_fastest_seen() {
+  float peak = 0;
+  TEST_ASSERT_EQUAL(50, fan_ring_percent(1000, peak, 2000));  // the floor until a faster speed is seen
+  TEST_ASSERT_EQUAL(100, fan_ring_percent(2500, peak, 2000));
+  TEST_ASSERT_EQUAL(40, fan_ring_percent(1000, peak, 2000));  // now against 2500
+  TEST_ASSERT_EQUAL(0, fan_ring_percent(0, peak, 2000));
+  TEST_ASSERT_EQUAL(0, fan_ring_percent(NAN, peak, 2000));
+}
+
+void test_temp_ring_is_degrees_out_of_100() {
+  TEST_ASSERT_EQUAL(62, temp_ring_percent(61.6f));
+  TEST_ASSERT_EQUAL(100, temp_ring_percent(104));
+  TEST_ASSERT_EQUAL(0, temp_ring_percent(NAN));
+}
+
 void test_gb_one_decimal() {
   char b[16];
   format_gb(18841, b, sizeof b);
@@ -95,6 +118,9 @@ int main() {
   RUN_TEST(test_temp_rounds);
   RUN_TEST(test_temp_nan_dash);
   RUN_TEST(test_gb_one_decimal);
+  RUN_TEST(test_rpm_whole_number_or_dash);
+  RUN_TEST(test_fan_ring_scales_to_the_fastest_seen);
+  RUN_TEST(test_temp_ring_is_degrees_out_of_100);
   RUN_TEST(test_utf8_truncate_never_splits_codepoint);
   RUN_TEST(test_small_buffer_is_terminated);
   RUN_TEST(test_ago_buckets);

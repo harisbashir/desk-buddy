@@ -9,6 +9,13 @@ void format_duration(int32_t seconds, char* out, size_t len, bool clock);
 void format_temp(float celsius, char* out, size_t len);
 // Megabytes as gigabytes (1024), one decimal: 18841 → "18.4".
 void format_gb(uint32_t mb, char* out, size_t len);
+// "1250"; "—" when unknown (NAN).
+void format_rpm(float rpm, char* out, size_t len);
+// Ring fill for a fan, 0..100, against the fastest speed seen so far (`peak`, kept by the caller),
+// or `floor_rpm` until something faster shows up. Unknown (NAN) reads 0.
+int fan_ring_percent(float rpm, float& peak, float floor_rpm);
+// Ring fill for a temperature: degrees Celsius out of 100, clamped. Unknown reads 0.
+int temp_ring_percent(float celsius);
 // Cuts `s` to at most max_bytes bytes without splitting a UTF-8 code point.
 void utf8_truncate(char* s, size_t max_bytes);
 // "just now" (< 60 s), "3 min ago", "2 h ago".

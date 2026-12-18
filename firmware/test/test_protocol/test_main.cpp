@@ -60,6 +60,18 @@ void test_parse_stats_missing_cpu_temp_is_nan() {
   TEST_ASSERT_EQUAL_FLOAT(5.0f, g_msg.stats.cpu_load);
 }
 
+void test_parse_stats_fans() {
+  TEST_ASSERT_EQUAL(MsgType::Stats, parse(R"({"t":"stats","cpu_load":5,"cpu_fan_rpm":1250,"gpu_fan_rpm":0})"));
+  TEST_ASSERT_EQUAL_FLOAT(1250.0f, g_msg.stats.cpu_fan_rpm);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, g_msg.stats.gpu_fan_rpm);  // zero-RPM mode, not unknown
+}
+
+void test_parse_stats_missing_fans_are_nan() {
+  TEST_ASSERT_EQUAL(MsgType::Stats, parse(R"({"t":"stats","cpu_load":5})"));
+  TEST_ASSERT_TRUE(std::isnan(g_msg.stats.cpu_fan_rpm));
+  TEST_ASSERT_TRUE(std::isnan(g_msg.stats.gpu_fan_rpm));
+}
+
 void test_parse_media_truncates_long_title_utf8_safe() {
   std::string title;
   for (int i = 0; i < 200; ++i) title += "\xC3\xA9";  // é
@@ -293,6 +305,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_stats_full);
   RUN_TEST(test_parse_stats_missing_cpu_temp_is_nan);
+  RUN_TEST(test_parse_stats_fans);
+  RUN_TEST(test_parse_stats_missing_fans_are_nan);
   RUN_TEST(test_parse_media_truncates_long_title_utf8_safe);
   RUN_TEST(test_parse_media_missing_position_is_unknown);
   RUN_TEST(test_parse_unknown_type);

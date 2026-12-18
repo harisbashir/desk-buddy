@@ -41,7 +41,7 @@ void build_filter(MsgType type, JsonDocument& f) {
     case MsgType::PairConfirm: f["nonce"] = true; f["mac"] = true; break;
     case MsgType::Stats:
       for (const char* k : {"cpu_load", "cpu_temp", "gpu_load", "gpu_temp", "gpu_name", "ram_used_mb",
-                            "ram_total_mb", "vram_used_mb", "vram_total_mb"})
+                            "ram_total_mb", "vram_used_mb", "vram_total_mb", "cpu_fan_rpm", "gpu_fan_rpm"})
         f[k] = true;
       break;
     case MsgType::Media:
@@ -212,6 +212,8 @@ MsgType protocol_parse(const char* json, size_t len, ParsedMsg& out) {
       s.vram_used_mb = doc["vram_used_mb"] | 0u;
       s.vram_total_mb = doc["vram_total_mb"] | 0u;
       copy(s.gpu_name, doc["gpu_name"]);
+      s.cpu_fan_rpm = num_or_nan(doc["cpu_fan_rpm"]);
+      s.gpu_fan_rpm = num_or_nan(doc["gpu_fan_rpm"]);
       break;
     }
     case MsgType::Media: {

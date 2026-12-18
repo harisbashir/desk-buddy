@@ -14,6 +14,8 @@ struct PcStats {
   float gpu_temp;  // NAN if unknown
   uint32_t ram_used_mb, ram_total_mb, vram_used_mb, vram_total_mb;
   char gpu_name[32];
+  float cpu_fan_rpm;  // NAN if unknown; 0 is a stopped fan
+  float gpu_fan_rpm;
 };
 
 struct Media {

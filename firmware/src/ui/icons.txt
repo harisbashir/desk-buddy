@@ -61,3 +61,4 @@ ICON_POWER      power
 ICON_SCISSORS   scissors
 ICON_TIMER      timer
 ICON_ZAP        zap
+ICON_GRID       layout-grid
