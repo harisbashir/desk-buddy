@@ -27,6 +27,7 @@ static class Install
         if (IsInstalledCopy)
         {
             SetRunAtStartup();
+            AddStartMenuShortcut();
             return true;
         }
         if (otherInstanceRunning())
@@ -40,6 +41,7 @@ static class Install
             Directory.CreateDirectory(DataDir);
             File.Copy(CurrentExe, InstalledExe, overwrite: true);
             SetRunAtStartup();
+            AddStartMenuShortcut();
             Process.Start(new ProcessStartInfo(InstalledExe) { UseShellExecute = true, Arguments = "--installed" });
         }
         catch (Exception e)
@@ -73,6 +75,15 @@ static class Install
         return TrySwapAndRestart();
     }
 
+    /// <summary>Starts the installed copy again (it takes over once this process quits). False when not installed.</summary>
+    public static bool Restart()
+    {
+        if (!IsInstalledCopy) return false;
+        try { Process.Start(new ProcessStartInfo(InstalledExe) { UseShellExecute = true, Arguments = "--installed --restarting" })?.Dispose(); }
+        catch (Exception) { return false; }
+        return true;
+    }
+
     static bool TrySwapAndRestart()
     {
         try
@@ -89,6 +100,30 @@ static class Install
             if (!File.Exists(InstalledExe) && File.Exists(OldExe)) File.Move(OldExe, InstalledExe);  // keep a working copy
             return false;
         }
+    }
+
+    static string ShortcutPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Desk Buddy.lnk");
+
+    /// <summary>A Start menu entry, so Desk Buddy can be found and opened again after quitting it.</summary>
+    static void AddStartMenuShortcut()
+    {
+        try
+        {
+            if (Type.GetTypeFromProgID("WScript.Shell") is not { } t) return;
+            dynamic shell = Activator.CreateInstance(t)!;
+            try
+            {
+                dynamic link = shell.CreateShortcut(ShortcutPath);
+                link.TargetPath = InstalledExe;
+                link.WorkingDirectory = DataDir;
+                link.IconLocation = InstalledExe + ",0";
+                link.Description = "Desk Buddy: PC stats, music and app buttons on your desk display";
+                link.Save();
+            }
+            finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
+        }
+        catch (Exception) { /* no shortcut: the app still starts with Windows */ }
     }
 
     static void SetRunAtStartup()

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Desk Buddy</title>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1F3A5F"/>
+  <rect x="24" y="184" width="208" height="16" rx="6" fill="#D99A5B"/>
+  <rect x="24" y="196" width="208" height="14" rx="6" fill="#B3743A"/>
+  <polygon points="108,184 148,184 156,170 100,170" fill="#AAB6C8"/>
+  <rect x="52" y="64" width="152" height="112" rx="18" fill="#EEF2F7"/>
+  <rect x="64" y="76" width="128" height="84" rx="9" fill="#0E1726"/>
+  <g fill="none" stroke-width="9" transform="translate(106 118)">
+    <circle r="23.5" stroke="#2A3A52"/>
+    <path d="M-16.6 16.6 A23.5 23.5 0 1 1 22.4 -7.3" stroke="#34D399"/>
+  </g>
+  <rect x="146" y="98" width="34" height="10" rx="5" fill="#60A5FA"/>
+  <rect x="146" y="114" width="24" height="10" rx="5" fill="#FBBF24"/>
+  <rect x="146" y="130" width="30" height="10" rx="5" fill="#60A5FA"/>
+</svg>

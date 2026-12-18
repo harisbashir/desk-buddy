@@ -4,7 +4,7 @@ namespace DeskBuddy.Core;
 /// the wired-up network card's address (AA:BB:CC:DD:EE:FF) for Wake-on-LAN, or null.</summary>
 public sealed record PcControlState(bool? MicMuted, bool Muted, string Output, string? Mac);
 
-/// <summary>PC actions the board can trigger from its Home and Actions pages.</summary>
+/// <summary>PC actions the board can trigger from its Home, Apps and Music pages.</summary>
 public interface IPcControl
 {
     /// <summary>Raised when anything in <see cref="Current"/> changes.</summary>
@@ -17,4 +17,6 @@ public interface IPcControl
     void Lock();
     void Sleep();
     void Screenshot();
+    /// <summary>Opens Spotify, or the PC's default music app when Spotify isn't installed.</summary>
+    void OpenMusicApp();
 }

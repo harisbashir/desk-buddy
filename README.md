@@ -3,8 +3,8 @@
 A touchscreen desk companion built on the ESP32 "Cheap Yellow Display" (ESP32-2432S028, 2.8" 320×240).
 
 - **PC**: rings for CPU and GPU load, temperature and fan speed, plus RAM and VRAM use, from a Windows PC.
-- **Apps**: up to six one-tap app launchers for that PC.
-- **Music**: what's playing (Spotify or any Windows media session) with play/pause, next, previous and volume.
+- **Apps**: up to six one-tap app launchers for that PC, and below them six PC actions: mic mute, audio output, screenshot, lock, sleep and Wake-on-LAN.
+- **Music**: what's playing (Spotify or any Windows media session) with play/pause, next, previous, volume and mute, and a button that opens Spotify (or your default music app).
 - **Printers**: live status and full controls for a Klipper/Moonraker printer, and read-only status for a Bambu Lab printer (the PC app reads it from Bambu's cloud and passes it on).
 - Pages are modules, so new ones are easy to add.
 
@@ -16,7 +16,7 @@ Plugged into the PC it talks over USB; unplug it and carry it to another room an
 
 **2. Join Wi-Fi.** On first boot Desk Buddy shows a Wi-Fi setup screen. Join the `DeskBuddy-Setup` network on your phone; a setup page opens where you pick your home network.
 
-**3. Install the Windows app.** Download `DeskBuddy.exe` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest) and run it. Windows SmartScreen may warn about an unrecognised app because it isn't code-signed: choose **More info › Run anyway**. It copies itself to `%LOCALAPPDATA%\DeskBuddy`, starts with Windows and lives in the tray. It asks for admin rights each time it starts (choose **Yes**) so it can read CPU temperature and fan speeds; choose **No** and everything else still works.
+**3. Install the Windows app.** Download `DeskBuddy.exe` from the [latest release](https://github.com/harisbashir/desk-buddy/releases/latest) and run it. Windows SmartScreen may warn about an unrecognised app because it isn't code-signed: choose **More info › Run anyway**. It copies itself to `%LOCALAPPDATA%\DeskBuddy`, adds itself to the Start menu, starts with Windows and lives in the tray. It asks for admin rights each time it starts (choose **Yes**) so it can read CPU temperature and fan speeds; choose **No** and everything else still works.
 
 **4. Pair.** Desk Buddy shows a six-digit code; type it into the window the tray app opens. Done: stats, music and app buttons appear.
 
@@ -24,7 +24,7 @@ Plugged into the PC it talks over USB; unplug it and carry it to another room an
 
 If the app can't find the board (some routers and firewalls block `desk-buddy.local`), enter the address Desk Buddy shows when you press and hold its side rail into Settings › Board › Address.
 
-CPU temperature and fan speeds need admin rights and the free [PawnIO](https://pawnio.eu) driver; without them the board shows "—". Apps you launch from the board still start without admin rights.
+CPU temperature and fan speeds need admin rights and the free [PawnIO](https://pawnio.eu) driver. The first time it runs with admin rights the app offers to install PawnIO (or use **Install PawnIO** under Settings › Board › Sensors), then restarts; without it the board shows "—". Apps you launch from the board still start without admin rights.
 
 ## Releasing
 

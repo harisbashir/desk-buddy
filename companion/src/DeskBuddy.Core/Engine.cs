@@ -237,6 +237,7 @@ public sealed class Engine
                 case "media.next": await _media.NextAsync().ConfigureAwait(false); break;
                 case "media.prev": await _media.PreviousAsync().ConfigureAwait(false); break;
                 case "media.volume": await _media.SetVolumeAsync((byte)Math.Clamp(c.Value ?? 0, 0, 100)).ConfigureAwait(false); break;
+                case "media.open": _pc?.OpenMusicApp(); break;
                 case "app.launch": Launch(c.Slot); break;
                 case "pc.mic_toggle": _pc?.MicToggle(); break;
                 case "pc.mute_toggle": _pc?.MuteToggle(); break;

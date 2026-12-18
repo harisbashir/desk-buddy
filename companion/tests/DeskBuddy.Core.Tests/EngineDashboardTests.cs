@@ -15,6 +15,7 @@ sealed class FakePc : IPcControl
     public void Lock() { lock (Calls) Calls.Add("lock"); }
     public void Sleep() { lock (Calls) Calls.Add("sleep"); }
     public void Screenshot() { lock (Calls) Calls.Add("screenshot"); }
+    public void OpenMusicApp() { lock (Calls) Calls.Add("music"); }
 }
 
 sealed class FakeWeather : IWeatherSource
@@ -135,6 +136,7 @@ public class EngineDashboardTests
     [InlineData("pc.lock", "lock")]
     [InlineData("pc.sleep", "sleep")]
     [InlineData("pc.screenshot", "screenshot")]
+    [InlineData("media.open", "music")]
     public async Task PcCommands_ReachControl(string cmd, string call)
     {
         var (rig, pc, _, _) = await StartAsync();

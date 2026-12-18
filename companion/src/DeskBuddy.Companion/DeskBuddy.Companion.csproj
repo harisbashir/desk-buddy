@@ -10,7 +10,8 @@
     <Nullable>enable</Nullable>
     <AssemblyName>DeskBuddy</AssemblyName>
     <RootNamespace>DeskBuddy.Companion</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
+    <ApplicationIcon>..\..\assets\desk-buddy.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -18,6 +19,10 @@
     <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\desk-buddy.ico" LogicalName="DeskBuddy.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\DeskBuddy.Core\DeskBuddy.Core.csproj" />

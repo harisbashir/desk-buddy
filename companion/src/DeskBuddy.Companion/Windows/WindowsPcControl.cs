@@ -140,10 +140,25 @@ public sealed class WindowsPcControl : IPcControl, IDisposable
     /// <summary>Sleeps a moment later, so the board's tap gets its answer before the link goes down.</summary>
     public void Sleep() => _ = Task.Delay(500).ContinueWith(_ => SetSuspendState(false, false, false), TaskScheduler.Default);
 
-    public void Screenshot()
+    public void Screenshot() => OpenAsUser("ms-screenclip:");
+
+    /// <summary>Spotify (desktop or Store version, which both register spotify:), else Windows' Media Player.</summary>
+    public void OpenMusicApp() => OpenAsUser(HasUriHandler("spotify") ? "spotify:" : "mswindowsmusic:");
+
+    static bool HasUriHandler(string scheme)
     {
-        if (Elevation.ShellExecuteAsUser("ms-screenclip:", "") == true) return;
-        try { Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true })?.Dispose(); }
+        try
+        {
+            using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(scheme);
+            return key?.GetValue("URL Protocol") is not null;
+        }
+        catch (Exception) { return false; }
+    }
+
+    static void OpenAsUser(string uri)
+    {
+        if (Elevation.ShellExecuteAsUser(uri, "") == true) return;
+        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
         catch (Exception) { }
     }
 

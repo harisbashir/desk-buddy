@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
-using Microsoft.Win32;
 
 namespace DeskBuddy.Companion.Windows;
 
@@ -18,17 +17,6 @@ static class Elevation
     {
         using var id = WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
-    }
-
-    /// <summary>True when PawnIO, the driver LibreHardwareMonitor reads CPU and motherboard sensors through, is installed.</summary>
-    public static bool PawnIoInstalled()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO");
-            return key is not null;
-        }
-        catch (Exception) { return false; }
     }
 
     /// <summary>

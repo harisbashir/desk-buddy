@@ -8,4 +8,3 @@ void page_pc_register();
 void page_apps_register();
 void page_music_register();
 void page_printers_register();
-void page_actions_register();
