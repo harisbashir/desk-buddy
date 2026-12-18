@@ -20,6 +20,8 @@ public sealed class ProcessLauncher : ILauncher
         {
             return LaunchResult.NotFound;
         }
+        // Desk Buddy runs as admin for the sensors; what it opens shouldn't.
+        if (Elevation.ShellExecuteAsUser(app.Target, app.Args ?? "") == true) return LaunchResult.Ok;
         try
         {
             using var p = Process.Start(new ProcessStartInfo(app.Target)

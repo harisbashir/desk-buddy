@@ -21,6 +21,22 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void Encode_Stats_WritesFansWhenKnown()
+    {
+        var root = Parse(Codec.Encode(new PcStats(1, null, 2, null, 1, 2, 3, 4, "") { CpuFanRpm = 1250, GpuFanRpm = 0 }));
+        Assert.Equal(1250, root.GetProperty("cpu_fan_rpm").GetDouble());
+        Assert.Equal(0, root.GetProperty("gpu_fan_rpm").GetDouble());
+    }
+
+    [Fact]
+    public void Encode_Stats_OmitsUnknownFans()
+    {
+        var root = Parse(Codec.Encode(new PcStats(1, null, 2, null, 1, 2, 3, 4, "")));
+        Assert.False(root.TryGetProperty("cpu_fan_rpm", out _));
+        Assert.False(root.TryGetProperty("gpu_fan_rpm", out _));
+    }
+
+    [Fact]
     public void Encode_Config_NestsGroups()
     {
         var json = Codec.Encode(new BoardConfig("http://printer.local:7125", "", 200, 300));

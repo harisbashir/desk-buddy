@@ -25,6 +25,8 @@ public static class Codec
                     w.WriteNumber("ram_total_mb", s.RamTotalMb);
                     w.WriteNumber("vram_used_mb", s.VramUsedMb);
                     w.WriteNumber("vram_total_mb", s.VramTotalMb);
+                    if (s.CpuFanRpm is { } cf) w.WriteNumber("cpu_fan_rpm", MathF.Round(cf));
+                    if (s.GpuFanRpm is { } gf) w.WriteNumber("gpu_fan_rpm", MathF.Round(gf));
                     break;
                 case MediaInfo m:
                     w.WriteString("t", "media");

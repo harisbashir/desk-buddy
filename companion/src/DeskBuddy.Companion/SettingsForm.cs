@@ -113,6 +113,13 @@ sealed class SettingsForm : Form
 
     // ---------- Board ----------
 
+    static string SensorNote() =>
+        !Windows.Elevation.IsElevated
+            ? "CPU temperature and fan speeds need admin rights. Quit Desk Buddy, open it again and choose Yes when Windows asks."
+            : !Windows.Elevation.PawnIoInstalled()
+                ? "CPU temperature and fan speeds need the free PawnIO driver. Install it from pawnio.eu, then restart Desk Buddy."
+                : "Reading CPU temperature and fan speeds. A board that doesn't report a fan shows \u2014 on Desk Buddy.";
+
     Control BoardTab() => Ui.Stack(
         Ui.Heading("Connection"),
         _boardStatus,
@@ -121,6 +128,8 @@ sealed class SettingsForm : Form
         _address,
         Ui.Hint("Leave empty and Desk Buddy is found automatically: over USB when it's plugged into this PC, else as desk-buddy.local on Wi-Fi. " +
                 "If it isn't found (some networks and firewalls block this), enter the address shown in Desk Buddy's Settings, like 192.168.1.40."),
+        Ui.Heading("Sensors"),
+        Ui.Hint(SensorNote()),
         Ui.Heading("Updates"),
         Ui.Text($"Desk Buddy for Windows {TrayApp.AppVersion.ToString(3)}"),
         Ui.Row(_checkUpdates, _updateApp, _updateFirmware),

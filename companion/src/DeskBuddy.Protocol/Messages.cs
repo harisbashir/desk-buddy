@@ -11,7 +11,12 @@ public static class ProtocolInfo
 // ---- companion → board -------------------------------------------------------
 
 public sealed record PcStats(float CpuLoad, float? CpuTemp, float GpuLoad, float? GpuTemp,
-    uint RamUsedMb, uint RamTotalMb, uint VramUsedMb, uint VramTotalMb, string GpuName);
+    uint RamUsedMb, uint RamTotalMb, uint VramUsedMb, uint VramTotalMb, string GpuName)
+{
+    /// <summary>Fan speeds in RPM; null when the PC doesn't report one (0 is a stopped fan).</summary>
+    public float? CpuFanRpm { get; init; }
+    public float? GpuFanRpm { get; init; }
+}
 
 public sealed record MediaInfo(string Title, string Artist, string App, bool Playing,
     int PositionS, int DurationS, byte Volume, uint ArtId)

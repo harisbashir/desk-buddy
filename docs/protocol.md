@@ -110,12 +110,14 @@ Test vectors (both implementations must pass them):
 
 ### stats (1 Hz)
 
-Temperatures in °C, loads in percent, memory in MB. A missing or `null`
-temperature means unknown (shown as "—").
+Temperatures in °C, loads in percent, memory in MB, fan speeds in RPM. A
+missing or `null` temperature or fan speed means unknown (shown as "—"); a
+fan speed of 0 is a stopped fan. RAM is physical memory, not the commit charge.
 
 ```json
 {"t":"stats","cpu_load":12.5,"cpu_temp":54,"gpu_load":30,"gpu_temp":61,"gpu_name":"RTX 4070",
- "ram_used_mb":12000,"ram_total_mb":32768,"vram_used_mb":2048,"vram_total_mb":12288}
+ "ram_used_mb":12000,"ram_total_mb":32768,"vram_used_mb":2048,"vram_total_mb":12288,
+ "cpu_fan_rpm":1250,"gpu_fan_rpm":0}
 ```
 
 ### media (on change, and every 5 s while playing)

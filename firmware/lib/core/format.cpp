@@ -53,6 +53,26 @@ void format_gb(uint32_t mb, char* out, size_t len) {
   snprintf(out, len, "%lu.%lu", (unsigned long)(tenths / 10), (unsigned long)(tenths % 10));
 }
 
+void format_rpm(float rpm, char* out, size_t len) {
+  if (len == 0) return;
+  if (std::isnan(rpm)) return put(out, len, kDash);
+  snprintf(out, len, "%ld", lroundf(rpm));
+}
+
+int fan_ring_percent(float rpm, float& peak, float floor_rpm) {
+  if (std::isnan(rpm) || rpm <= 0) return 0;
+  if (rpm > peak) peak = rpm;
+  const float scale = peak > floor_rpm ? peak : floor_rpm;
+  const long pct = lroundf(100.0f * rpm / scale);
+  return pct > 100 ? 100 : static_cast<int>(pct);
+}
+
+int temp_ring_percent(float celsius) {
+  if (std::isnan(celsius) || celsius <= 0) return 0;
+  const long pct = lroundf(celsius);
+  return pct > 100 ? 100 : static_cast<int>(pct);
+}
+
 void format_ago(uint32_t seconds, char* out, size_t len) {
   if (len == 0) return;
   if (seconds < 60) return put(out, len, "just now");

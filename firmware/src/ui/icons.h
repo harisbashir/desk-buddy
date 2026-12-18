@@ -63,3 +63,4 @@
 #define ICON_SCISSORS    "\xEE\x85\x8E"  // scissors
 #define ICON_TIMER       "\xEE\x87\xA0"  // timer
 #define ICON_ZAP         "\xEE\x86\xB4"  // zap
+#define ICON_GRID        "\xEE\x83\xBF"  // layout-grid

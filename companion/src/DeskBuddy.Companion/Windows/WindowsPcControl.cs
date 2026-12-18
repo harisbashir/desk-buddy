@@ -142,6 +142,7 @@ public sealed class WindowsPcControl : IPcControl, IDisposable
 
     public void Screenshot()
     {
+        if (Elevation.ShellExecuteAsUser("ms-screenclip:", "") == true) return;
         try { Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true })?.Dispose(); }
         catch (Exception) { }
     }
