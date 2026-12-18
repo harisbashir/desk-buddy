@@ -7,5 +7,5 @@
   inactive at 0, no display message, heaters off (24.3 / 23.8 °C, targets 0),
   fan 0, idle_timeout `Ready`, no exclude_object objects.
 
-The Bambu report fixtures moved to `companion/tests/DeskBuddy.Core.Tests/Fixtures/`:
+The Bambu report fixtures moved to `companion/tests/DeskYolk.Core.Tests/Fixtures/`:
 the PC app now talks to Bambu's cloud.

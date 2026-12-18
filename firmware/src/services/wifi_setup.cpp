@@ -12,8 +12,8 @@
 #include "ui/theme.h"
 
 namespace {
-constexpr const char* kApName = "DeskBuddy-Setup";
-constexpr const char* kHostname = "desk-buddy";
+constexpr const char* kApName = "DeskYolk-Setup";
+constexpr const char* kHostname = "deskyolk";
 constexpr uint32_t kJoinTimeoutMs = 30000;
 constexpr uint32_t kRetryStoredMs = 60000;
 constexpr uint16_t kCompanionPort = 81;
@@ -104,14 +104,14 @@ String portal_page() {
   String html;
   html.reserve(3000);
   html += F("<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<title>Desk Buddy</title><style>"
+            "<title>DeskYolk</title><style>"
             "body{font-family:-apple-system,system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:24px}"
             "h1{font-size:28px;margin:0 0 8px}p{color:#a1a1a6}label{display:block;margin:16px 0 6px;color:#a1a1a6}"
             "select,input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:10px;"
             "border:0;background:#1c1c1e;color:#fff}"
             "button{width:100%;margin-top:24px;font-size:17px;font-weight:600;padding:14px;border:0;"
             "border-radius:12px;background:#0a84ff;color:#fff}</style></head><body>"
-            "<h1>Desk Buddy</h1><p>Choose the Wi-Fi network Desk Buddy should join.</p>"
+            "<h1>DeskYolk</h1><p>Choose the Wi-Fi network DeskYolk should join.</p>"
             "<form method=post action=/save><label for=s>Network</label><select id=s name=ssid>");
   const int n = WiFi.scanComplete();
   for (int i = 0; i < n; ++i) {
@@ -155,14 +155,14 @@ void start_portal() {
       r->send(200, "text/html",
               F("<!DOCTYPE html><meta name=viewport content='width=device-width'>"
                 "<body style='font-family:system-ui;background:#000;color:#fff;padding:24px'>"
-                "<h1>Joining…</h1><p style='color:#a1a1a6'>Watch the Desk Buddy screen. "
+                "<h1>Joining…</h1><p style='color:#a1a1a6'>Watch the DeskYolk screen. "
                 "If it can't join, come back to this page and try again.</p>"));
     });
     // Anything else (OS captive-portal probes included) lands on the form.
     g_http->onNotFound([](AsyncWebServerRequest* r) { r->redirect("http://192.168.4.1/"); });
   }
   g_http->begin();
-  show_screen("On your phone, join the Wi-Fi network \"DeskBuddy-Setup\". A setup page opens; "
+  show_screen("On your phone, join the Wi-Fi network \"DeskYolk-Setup\". A setup page opens; "
               "pick your network there.");
   set_phase(Phase::Portal);
 }
@@ -178,8 +178,8 @@ void stop_portal() {
 void start_mdns() {
   if (g_mdns) return;
   if (MDNS.begin(kHostname)) {
-    MDNS.addService("deskbuddy", "tcp", kCompanionPort);
-    MDNS.addServiceTxt("deskbuddy", "tcp", "v", "1");
+    MDNS.addService("deskyolk", "tcp", kCompanionPort);
+    MDNS.addServiceTxt("deskyolk", "tcp", "v", "1");
     g_mdns = true;
   }
 }

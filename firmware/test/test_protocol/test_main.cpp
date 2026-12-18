@@ -110,10 +110,10 @@ void test_parse_malformed_json_returns_unknown_no_crash() {
 }
 
 void test_parse_newer_hello_flagged() {
-  TEST_ASSERT_EQUAL(MsgType::Hello, parse(R"({"t":"hello","v":2,"client":"DeskBuddy Windows"})"));
+  TEST_ASSERT_EQUAL(MsgType::Hello, parse(R"({"t":"hello","v":2,"client":"DeskYolk Windows"})"));
   TEST_ASSERT_TRUE(g_msg.hello.newer);
   TEST_ASSERT_EQUAL_UINT32(2, g_msg.hello.v);
-  TEST_ASSERT_EQUAL_STRING("DeskBuddy Windows", g_msg.hello.client);
+  TEST_ASSERT_EQUAL_STRING("DeskYolk Windows", g_msg.hello.client);
   TEST_ASSERT_EQUAL(MsgType::Hello, parse(R"({"t":"hello","v":1})"));
   TEST_ASSERT_FALSE(g_msg.hello.newer);
 }

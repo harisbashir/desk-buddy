@@ -42,6 +42,10 @@ PcStats demo_stats() {
   }
   s.cpu_temp = 58;
   s.gpu_temp = 66;
+  s.vram_used_mb = 5300;
+  s.vram_total_mb = 12288;
+  s.cpu_fan_rpm = 1180;
+  s.gpu_fan_rpm = g_mode == 2 ? 0 : 1450;
   snprintf(s.gpu_name, sizeof s.gpu_name, "RTX 4070");
   return s;
 }

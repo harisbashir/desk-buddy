@@ -58,15 +58,15 @@ void do_unpair(void*) {
 }
 
 void on_calibrate(lv_event_t*) {
-  confirm_sheet_show("Calibrate Touch?", "Desk Buddy restarts and asks you to tap four targets.", "Calibrate", false,
+  confirm_sheet_show("Calibrate Touch?", "DeskYolk restarts and asks you to tap four targets.", "Calibrate", false,
                      do_calibrate, nullptr);
 }
 void on_forget(lv_event_t*) {
-  confirm_sheet_show("Forget Wi-Fi?", "Desk Buddy restarts into setup mode. Join DeskBuddy-Setup to choose a network.",
+  confirm_sheet_show("Forget Wi-Fi?", "DeskYolk restarts into setup mode. Join DeskYolk-Setup to choose a network.",
                      "Forget", true, do_forget, nullptr);
 }
 void on_unpair(lv_event_t*) {
-  confirm_sheet_show("Unpair PC?", "The PC companion stops controlling Desk Buddy until you pair again.", "Unpair",
+  confirm_sheet_show("Unpair PC?", "The PC companion stops controlling DeskYolk until you pair again.", "Unpair",
                      true, do_unpair, nullptr);
 }
 void on_done(lv_event_t*) { close_sheet(); }
@@ -99,7 +99,7 @@ void device_sheet_show() {
 
   lv_obj_t* title = lv_label_create(g_sheet);
   lv_obj_set_style_text_font(title, &db_font_title, 0);
-  lv_label_set_text(title, "Desk Buddy");
+  lv_label_set_text(title, "DeskYolk");
 
   lv_obj_t* done = action(g_sheet, "Done", theme::accent(), on_done);
   lv_obj_set_size(done, 80, 40);

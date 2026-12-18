@@ -100,7 +100,7 @@ void update_state_view(const SovolState& s) {
   const PrinterState& p = s.printer;
   if (!s.configured) {
     kind = ViewState::Unavailable;
-    snprintf(text, sizeof text, "Add the Sovol's address in Desk Buddy on your PC.");
+    snprintf(text, sizeof text, "Add the Sovol's address in DeskYolk on your PC.");
   } else if (p.phase == PrintPhase::Offline) {
     kind = ViewState::Unavailable;
     snprintf(text, sizeof text, "The Sovol is off or out of reach.\nCheck that it's powered on.");

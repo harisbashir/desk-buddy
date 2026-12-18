@@ -2,7 +2,7 @@
 """Stand-in for the Windows companion: pairs with the board and sends test data.
 
 Usage:
-  fake_companion.py [--host desk-buddy.local | --serial /dev/ttyUSB0] COMMAND
+  fake_companion.py [--host deskyolk.local | --serial /dev/ttyUSB0] COMMAND
 
 Commands:
   pair                       pair (type the code shown on the board)
@@ -23,7 +23,7 @@ Commands:
 
 After any command the session stays open, sends stats once a second so the
 board keeps it, and prints commands from the board. Ctrl+C to quit.
-The pairing key is kept in ~/.config/desk-buddy/fake_companion.json.
+The pairing key is kept in ~/.config/deskyolk/fake_companion.json.
 """
 import argparse
 import asyncio
@@ -38,7 +38,7 @@ import sys
 import threading
 from pathlib import Path
 
-KEY_FILE = Path.home() / ".config" / "desk-buddy" / "fake_companion.json"
+KEY_FILE = Path.home() / ".config" / "deskyolk" / "fake_companion.json"
 KIND_ART, KIND_ICON, KIND_OTA = 0x01, 0x02, 0x03
 OTA_CHUNK = 4096
 
@@ -398,7 +398,7 @@ async def run(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--host", default="desk-buddy.local")
+    p.add_argument("--host", default="deskyolk.local")
     p.add_argument("--port", type=int, default=81)
     p.add_argument("--serial", help="use USB serial instead of Wi-Fi, e.g. /dev/ttyUSB0")
     p.add_argument("--moonraker", metavar="URL", help="after auth, send config with this Moonraker URL "

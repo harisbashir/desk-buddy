@@ -33,7 +33,7 @@ void setup() {
   pair_sheet_init();
   companion_link_begin();
   moonraker_begin();
-  Serial.println("desk-buddy ready");
+  Serial.println("deskyolk ready");
 }
 
 void loop() {

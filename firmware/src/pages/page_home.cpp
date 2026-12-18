@@ -368,7 +368,7 @@ void on_action(lv_event_t* e) {
   const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
   const PcAction a = g_acts[i].action;
   if (!g_pc_ctl) {
-    banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
+    banner_show(pc_presence_connected() ? "Update DeskYolk on your PC" : "PC not connected", theme::control(), 2500);
     return;
   }
   if (a == PcAction::Sleep) {

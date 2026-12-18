@@ -226,7 +226,7 @@ void on_sovol(Topic, const void* payload, void*) {
     set_text(c.status, "Not set up");
     lv_obj_set_style_bg_color(c.dot, theme::secondary(), 0);
     lv_label_set_long_mode(c.detail, LV_LABEL_LONG_WRAP);
-    set_text(c.detail, "Add its address in Desk Buddy on your PC.");
+    set_text(c.detail, "Add its address in DeskYolk on your PC.");
     show(c.live, false);
     show(c.footer, false);
     return;
@@ -280,7 +280,7 @@ void on_bambu(Topic, const void* payload, void*) {
     set_text(c.status, b.token_expired ? "Signed out" : "Not set up");
     lv_obj_set_style_bg_color(c.dot, b.token_expired ? theme::warning() : theme::secondary(), 0);
     lv_label_set_long_mode(c.detail, LV_LABEL_LONG_WRAP);
-    set_text(c.detail, b.token_expired ? "Sign in again in Desk Buddy on your PC." : "Sign in from Desk Buddy on your PC.");
+    set_text(c.detail, b.token_expired ? "Sign in again in DeskYolk on your PC." : "Sign in from DeskYolk on your PC.");
     show(c.live, false);
     show(c.swatch, false);
     set_text(c.note, "Via PC app · read-only");
