@@ -280,10 +280,12 @@ void create(void* parent) {
   g_artist = label(g_root, &db_font_body, theme::secondary());
   lv_obj_set_width(g_artist, tw);
   lv_label_set_long_mode(g_artist, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(g_artist, lv_font_get_line_height(&db_font_body));  // one line, or it runs into the app name
   lv_obj_set_pos(g_artist, tx, 62);
   g_app = label(g_root, &db_font_caption, theme::secondary());
   lv_obj_set_width(g_app, tw);
   lv_label_set_long_mode(g_app, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(g_app, lv_font_get_line_height(&db_font_caption));
   lv_obj_set_pos(g_app, tx, 88);
 
   g_bar = lv_bar_create(g_root);
