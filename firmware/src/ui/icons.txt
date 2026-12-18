@@ -62,3 +62,4 @@ ICON_SCISSORS   scissors
 ICON_TIMER      timer
 ICON_ZAP        zap
 ICON_GRID       layout-grid
+ICON_OPEN       external-link

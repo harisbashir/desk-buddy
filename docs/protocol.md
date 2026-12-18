@@ -231,6 +231,7 @@ the link survives the reboot; the board's fresh `hello` is the sign it is back.
 {"t":"cmd","cmd":"media.next"}
 {"t":"cmd","cmd":"media.prev"}
 {"t":"cmd","cmd":"media.volume","value":40}
+{"t":"cmd","cmd":"media.open"}
 {"t":"cmd","cmd":"app.launch","slot":2}
 {"t":"cmd","cmd":"pc.mic_toggle"}
 {"t":"cmd","cmd":"pc.mute_toggle"}
@@ -240,6 +241,7 @@ the link survives the reboot; the board's fresh `hello` is the sign it is back.
 {"t":"cmd","cmd":"pc.screenshot"}
 ```
 
+`media.open` opens Spotify, or the PC's default music app if Spotify isn't installed.
 `pc.output_next` makes the next active playback device the default.
 `pc.sleep` is only sent after the person confirms on the board.
 

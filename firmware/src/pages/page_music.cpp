@@ -1,4 +1,5 @@
-// Music page: album art, title/artist/app, progress, transport and system volume.
+// Music page: album art, title/artist/app, progress, transport, system volume
+// with a mute toggle, and a button that opens the PC's music app.
 #include <Arduino.h>
 #include <lvgl.h>
 
@@ -12,8 +13,10 @@
 #include "pages/pc_presence.h"
 #include "protocol.h"
 #include "services/companion_link.h"
+#include "services/pc_ctl.h"
 #include "ui/rgb565.h"
 #include "ui/theme.h"
+#include "ui/widgets/banner.h"
 #include "ui/widgets/state_view.h"
 
 namespace {
@@ -44,6 +47,11 @@ lv_obj_t* g_pos = nullptr;
 lv_obj_t* g_dur = nullptr;
 lv_obj_t* g_play_icon = nullptr;
 lv_obj_t* g_volume = nullptr;
+lv_obj_t* g_mute_btn = nullptr;
+lv_obj_t* g_mute_icon = nullptr;
+lv_obj_t* g_vol_hi = nullptr;
+lv_obj_t* g_open_pill = nullptr;  // "Open music app", over the "Nothing playing" message
+lv_obj_t* g_open_btn = nullptr;   // the same while something plays, beside the transport
 lv_obj_t* g_state = nullptr;
 char g_state_text[80] = "";
 int g_state_kind = -1;
@@ -56,7 +64,8 @@ lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color) {
   return l;
 }
 
-lv_obj_t* icon_button(int size, const char* glyph, lv_event_cb_t cb, bool filled, lv_obj_t** icon_out) {
+lv_obj_t* icon_button(int size, const char* glyph, lv_event_cb_t cb, bool filled, lv_obj_t** icon_out,
+                      const lv_font_t* font = &db_icons_28) {
   lv_obj_t* b = lv_obj_create(g_root);
   lv_obj_remove_style_all(b);
   lv_obj_set_size(b, size, size);
@@ -69,7 +78,7 @@ lv_obj_t* icon_button(int size, const char* glyph, lv_event_cb_t cb, bool filled
   lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* i = label(b, &db_icons_28, filled ? theme::bg() : theme::label());
+  lv_obj_t* i = label(b, font, filled ? theme::bg() : theme::label());
   lv_label_set_text(i, glyph);
   lv_obj_center(i);
   if (icon_out) *icon_out = i;
@@ -145,15 +154,37 @@ void render_state() {
     snprintf(text, sizeof text, "Connecting to your PC\xE2\x80\xA6");
     vs = ViewState::Connecting;
   } else if (!g_have_media || g_media.title[0] == '\0') {
-    snprintf(text, sizeof text, "Nothing playing\nStart music on your PC.");
+    snprintf(text, sizeof text, "Nothing playing");
     vs = ViewState::Connecting;  // opaque: no controls without a session
   } else {
     text[0] = '\0';
   }
+  // The open buttons need the PC app; the pill shows only with nothing playing.
+  const bool pc_on = s == PcStatus::Live;
+  const bool idle = !g_have_media || g_media.title[0] == '\0';
+  if (pc_on && idle) lv_obj_remove_flag(g_open_pill, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(g_open_pill, LV_OBJ_FLAG_HIDDEN);
+  if (pc_on && !idle) lv_obj_remove_flag(g_open_btn, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(g_open_btn, LV_OBJ_FLAG_HIDDEN);
   if (static_cast<int>(vs) == g_state_kind && strcmp(text, g_state_text) == 0) return;
   g_state_kind = static_cast<int>(vs);
   snprintf(g_state_text, sizeof g_state_text, "%s", text);
   state_view_set(g_state, vs, text);
+  // state_view_set raises the overlay. With the PC connected but nothing playing, system
+  // volume and mute stay usable above it, along with the open-app pill.
+  if (pc_on && idle) {
+    lv_obj_move_foreground(g_mute_btn);
+    lv_obj_move_foreground(g_volume);
+    lv_obj_move_foreground(g_vol_hi);
+  }
+  lv_obj_move_foreground(g_open_pill);
+}
+
+void render_mute() {
+  if (!g_root) return;
+  const bool muted = pc_ctl_known() && pc_ctl_state().muted;
+  lv_label_set_text(g_mute_icon, muted ? ICON_MUTE : ICON_VOLUME_LOW);
+  lv_obj_set_style_text_color(g_mute_icon, muted ? theme::destructive() : theme::secondary(), 0);
 }
 
 void on_prev(lv_event_t*) { companion_send_cmd("media.prev", -1); }
@@ -167,6 +198,19 @@ void on_play(lv_event_t*) {
     g_media.playing = !g_media.playing;
   }
   lv_label_set_text(g_play_icon, g_media.playing ? ICON_PAUSE : ICON_PLAY);
+}
+
+void on_mute(lv_event_t*) {
+  if (!pc_ctl_known()) {
+    banner_show(pc_presence_connected() ? "Update Desk Buddy on your PC" : "PC not connected", theme::control(), 2500);
+    return;
+  }
+  if (!companion_send_cmd(pc_action_cmd(PcAction::Mute), -1)) banner_show("PC not connected", theme::control(), 2000);
+}
+
+void on_open(lv_event_t*) {
+  if (companion_send_cmd("media.open", -1)) banner_show("Opening your music app", theme::control(), 2000);
+  else banner_show("PC not connected", theme::control(), 2000);
 }
 
 void on_volume(lv_event_t*) {
@@ -206,6 +250,7 @@ void on_art(Topic, const void* p, void*) {
 }
 
 void on_link(Topic, const void*, void*) { render_state(); }
+void on_pcctl(Topic, const void*, void*) { render_mute(); }
 
 void create(void* parent) {
   g_root = static_cast<lv_obj_t*>(parent);
@@ -262,12 +307,15 @@ void create(void* parent) {
   lv_obj_t* next = icon_button(48, ICON_NEXT, on_next, false, nullptr);
   lv_obj_set_pos(next, kMid + 28 + 24, 148);
 
-  lv_obj_t* lo = label(g_root, &db_icons_20, theme::secondary());
-  lv_label_set_text(lo, ICON_VOLUME_LOW);
-  lv_obj_set_pos(lo, 12, 210);
-  lv_obj_t* hi = label(g_root, &db_icons_20, theme::secondary());
-  lv_label_set_text(hi, ICON_VOLUME);
-  lv_obj_set_pos(hi, theme::kContentWidth - 12 - 20, 210);
+  g_mute_btn = icon_button(40, ICON_VOLUME_LOW, on_mute, false, &g_mute_icon, &db_icons_20);
+  lv_obj_set_pos(g_mute_btn, 2, 200);
+  g_open_btn = icon_button(36, ICON_OPEN, on_open, false, nullptr, &db_icons_20);
+  lv_obj_set_pos(g_open_btn, theme::kContentWidth - 36 - 2, 154);
+  lv_obj_t* open_icon = lv_obj_get_child(g_open_btn, 0);
+  lv_obj_set_style_text_color(open_icon, theme::secondary(), 0);
+  g_vol_hi = label(g_root, &db_icons_20, theme::secondary());
+  lv_label_set_text(g_vol_hi, ICON_VOLUME);
+  lv_obj_set_pos(g_vol_hi, theme::kContentWidth - 12 - 20, 210);
   g_volume = lv_slider_create(g_root);
   lv_obj_set_size(g_volume, theme::kContentWidth - 2 * 46, 6);
   lv_obj_set_pos(g_volume, 46, 217);
@@ -283,7 +331,25 @@ void create(void* parent) {
 
   g_state = state_view_create(g_root);
   g_state_kind = -1;
+
+  g_open_pill = lv_obj_create(g_root);
+  lv_obj_remove_style_all(g_open_pill);
+  lv_obj_add_style(g_open_pill, theme::button_style(), 0);
+  lv_obj_add_style(g_open_pill, theme::button_pressed_style(), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(g_open_pill, theme::control(), 0);
+  lv_obj_set_style_radius(g_open_pill, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_pad_hor(g_open_pill, 18, 0);
+  lv_obj_set_size(g_open_pill, LV_SIZE_CONTENT, 40);
+  lv_obj_add_flag(g_open_pill, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_FLOATING));
+  lv_obj_remove_flag(g_open_pill, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(g_open_pill, on_open, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* pill_text = label(g_open_pill, &db_font_body, theme::label());
+  lv_label_set_text(pill_text, "Open music app");
+  lv_obj_center(pill_text);
+  lv_obj_align(g_open_pill, LV_ALIGN_BOTTOM_MID, 0, -40);
+
   render_media();
+  render_mute();
   render_state();
   lv_timer_create(tick, 50, nullptr);
 }
@@ -298,5 +364,6 @@ void page_music_register() {
   bus_subscribe(Topic::Media, on_media, nullptr);
   bus_subscribe(Topic::MediaArt, on_art, nullptr);
   bus_subscribe(Topic::Link, on_link, nullptr);
+  bus_subscribe(Topic::PcCtl, on_pcctl, nullptr);
   registry_add(PageInfo{"music", "Music", 0xE122 /* music */, 20, create, nullptr, nullptr});
 }

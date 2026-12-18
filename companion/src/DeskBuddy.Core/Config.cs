@@ -38,6 +38,8 @@ public sealed class Config
     public bool Fahrenheit { get; set; } = !RegionInfo.CurrentRegion.IsMetric;
     /// <summary>The three quick actions on the board's Home page, from <see cref="PcActions"/>.</summary>
     public List<string> HomeActions { get; set; } = DefaultHomeActions();
+    /// <summary>The user said No to installing the PawnIO sensor driver: don't ask again at start (Settings still offers it).</summary>
+    public bool PawnIoDeclined { get; set; }
 
     /// <summary>Actions the board can show on Home, with their names in Settings.</summary>
     public static readonly IReadOnlyList<(string Id, string Label)> PcActions =

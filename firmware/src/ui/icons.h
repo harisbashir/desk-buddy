@@ -64,3 +64,4 @@
 #define ICON_TIMER       "\xEE\x87\xA0"  // timer
 #define ICON_ZAP         "\xEE\x86\xB4"  // zap
 #define ICON_GRID        "\xEE\x83\xBF"  // layout-grid
+#define ICON_OPEN        "\xEE\x82\xB9"  // external-link

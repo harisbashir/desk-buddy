@@ -54,6 +54,7 @@ sealed class SettingsForm : Form
         _appList = _config.Apps.Take(Config.MaxApps).ToList();
 
         Text = "Desk Buddy Settings";
+        Icon = Brand.AppIcon;
         Font = SystemFonts.MessageBoxFont;
         AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -116,9 +117,27 @@ sealed class SettingsForm : Form
     static string SensorNote() =>
         !Windows.Elevation.IsElevated
             ? "CPU temperature and fan speeds need admin rights. Quit Desk Buddy, open it again and choose Yes when Windows asks."
-            : !Windows.Elevation.PawnIoInstalled()
-                ? "CPU temperature and fan speeds need the free PawnIO driver. Install it from pawnio.eu, then restart Desk Buddy."
+            : !Windows.PawnIoSetup.Installed
+                ? "CPU temperature and fan speeds need the free PawnIO driver. Desk Buddy can install it and then restart."
                 : "Reading CPU temperature and fan speeds. A board that doesn't report a fan shows \u2014 on Desk Buddy.";
+
+    Control SensorSection()
+    {
+        var status = Ui.Status();
+        if (!Windows.Elevation.IsElevated || Windows.PawnIoSetup.Installed) return Ui.Stack(Ui.Hint(SensorNote()));
+        Button install = null!;
+        install = Ui.Button("Install PawnIO", async (_, _) =>
+        {
+            install.Enabled = false;
+            status.Text = "Installing PawnIO…";
+            status.ForeColor = Theme.SecondaryText;
+            var error = await _app.InstallPawnIoAsync();
+            if (IsDisposed) return;
+            install.Enabled = error is not null;
+            Ui.Report(status, error is null, error ?? "PawnIO is installed. Desk Buddy is restarting.");
+        });
+        return Ui.Stack(Ui.Hint(SensorNote()), install, status);
+    }
 
     Control BoardTab() => Ui.Stack(
         Ui.Heading("Connection"),
@@ -129,7 +148,7 @@ sealed class SettingsForm : Form
         Ui.Hint("Leave empty and Desk Buddy is found automatically: over USB when it's plugged into this PC, else as desk-buddy.local on Wi-Fi. " +
                 "If it isn't found (some networks and firewalls block this), enter the address shown in Desk Buddy's Settings, like 192.168.1.40."),
         Ui.Heading("Sensors"),
-        Ui.Hint(SensorNote()),
+        SensorSection(),
         Ui.Heading("Updates"),
         Ui.Text($"Desk Buddy for Windows {TrayApp.AppVersion.ToString(3)}"),
         Ui.Row(_checkUpdates, _updateApp, _updateFirmware),
@@ -374,7 +393,7 @@ sealed class SettingsForm : Form
                     "If the wrong place shows, add its region or country code, like London, CA."),
             _cityStatus,
             Ui.Heading("Quick actions"),
-            Ui.Hint("The three buttons on Desk Buddy's Home page. All six are on its Actions page."),
+            Ui.Hint("The three buttons on Desk Buddy's Home page. All six are on its Apps page, under your apps."),
             Ui.Row(_homeActions),
             _homeStatus,
             Ui.Heading("Wake this PC"),

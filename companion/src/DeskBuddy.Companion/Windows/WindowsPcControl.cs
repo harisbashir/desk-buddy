@@ -140,10 +140,41 @@ public sealed class WindowsPcControl : IPcControl, IDisposable
     /// <summary>Sleeps a moment later, so the board's tap gets its answer before the link goes down.</summary>
     public void Sleep() => _ = Task.Delay(500).ContinueWith(_ => SetSuspendState(false, false, false), TaskScheduler.Default);
 
-    public void Screenshot()
+    public void Screenshot() => OpenAsUser("ms-screenclip:");
+
+    /// <summary>Spotify (desktop or Store version), else Windows' Media Player.</summary>
+    public void OpenMusicApp() => OpenAsUser(HasUriHandler("spotify") ? "spotify:" : "mswindowsmusic:");
+
+    /// <summary>
+    /// Asks Windows whether anything handles the scheme: a desktop app (registry) or a packaged
+    /// Store app (declared in its manifest, so it has no classic HKCR key).
+    /// </summary>
+    static bool HasUriHandler(string scheme)
     {
-        if (Elevation.ShellExecuteAsUser("ms-screenclip:", "") == true) return;
-        try { Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true })?.Dispose(); }
+        foreach (var what in new[] { AssocStrExecutable, AssocStrAppId })
+        {
+            uint len = 0;
+            try
+            {
+                if (AssocQueryString(AssocFIsProtocol | AssocFNoTruncate, what, scheme, null, null, ref len) is 0 or 1 && len > 1)
+                    return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
+    }
+
+    const uint AssocFNoTruncate = 0x20, AssocFIsProtocol = 0x1000;
+    const uint AssocStrExecutable = 2, AssocStrAppId = 21;
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryString(uint flags, uint str, string assoc, string? extra,
+        [Out] System.Text.StringBuilder? output, ref uint length);
+
+    static void OpenAsUser(string uri)
+    {
+        if (Elevation.ShellExecuteAsUser(uri, "") == true) return;
+        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
         catch (Exception) { }
     }
 

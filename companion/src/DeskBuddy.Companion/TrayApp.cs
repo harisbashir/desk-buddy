@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using DeskBuddy.Companion.Windows;
 using DeskBuddy.Core;
 using DeskBuddy.Core.Bambu;
@@ -108,6 +107,7 @@ sealed class TrayApp : ApplicationContext
         _ = Task.Run(() => _weather.RunAsync(_cts.Token));
 
         _bambuTimer.Start();
+        OfferPawnIo();
         await CheckBambuAsync();
         _updateTimer.Tick += async (_, _) => await CheckUpdatesQuietlyAsync();
         _updateTimer.Start();
@@ -202,36 +202,14 @@ sealed class TrayApp : ApplicationContext
         StatusChanged?.Invoke();
     }
 
-    /// <summary>A small screen outline; a coloured dot adds status at a glance (the tooltip says it in words).</summary>
-    static Icon DrawIcon(ConnectionStatus s)
+    /// <summary>The logo with a coloured status dot (the tooltip says the status in words).</summary>
+    static Icon DrawIcon(ConnectionStatus s) => Brand.TrayIcon(s switch
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            var fg = Theme.IsDark ? Color.White : Color.FromArgb(0x1F, 0x1F, 0x1F);
-            using var pen = new Pen(fg, 3f);
-            using var path = new GraphicsPath();
-            var r = new Rectangle(3, 6, 26, 19);
-            const int rad = 5;
-            path.AddArc(r.X, r.Y, rad * 2, rad * 2, 180, 90);
-            path.AddArc(r.Right - rad * 2, r.Y, rad * 2, rad * 2, 270, 90);
-            path.AddArc(r.Right - rad * 2, r.Bottom - rad * 2, rad * 2, rad * 2, 0, 90);
-            path.AddArc(r.X, r.Bottom - rad * 2, rad * 2, rad * 2, 90, 90);
-            path.CloseFigure();
-            g.DrawPath(pen, path);
-            var dot = s switch
-            {
-                ConnectionStatus.Connected => Color.FromArgb(0x30, 0xD1, 0x58),
-                ConnectionStatus.NeedsPairing => Color.FromArgb(0x0A, 0x84, 0xFF),
-                ConnectionStatus.Offline => Color.FromArgb(0x8E, 0x8E, 0x93),
-                _ => Color.FromArgb(0xFF, 0x9F, 0x0A),
-            };
-            using var b = new SolidBrush(dot);
-            g.FillEllipse(b, 18, 17, 13, 13);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
-    }
+        ConnectionStatus.Connected => Color.FromArgb(0x30, 0xD1, 0x58),
+        ConnectionStatus.NeedsPairing => Color.FromArgb(0x0A, 0x84, 0xFF),
+        ConnectionStatus.Offline => Color.FromArgb(0x8E, 0x8E, 0x93),
+        _ => Color.FromArgb(0xFF, 0x9F, 0x0A),
+    });
 
     // ---------- pairing ----------
 
@@ -251,6 +229,31 @@ sealed class TrayApp : ApplicationContext
     public void Unpair() => _conn.Unpair();
 
     // ---------- settings ----------
+
+    // ---------- sensors ----------
+
+    /// <summary>Asks once whether to install PawnIO, which CPU temperature and fan speeds need.</summary>
+    void OfferPawnIo()
+    {
+        if (!Install.IsInstalledCopy || !Windows.Elevation.IsElevated || Config.PawnIoDeclined || Windows.PawnIoSetup.Installed) return;
+        var answer = MessageBox.Show(
+            "Desk Buddy can show your CPU temperature and fan speeds, but Windows needs the free PawnIO driver to read them.\n\n" +
+            "Install PawnIO now? It's downloaded from its official GitHub page and installed in a few seconds.",
+            "Desk Buddy", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer == DialogResult.Yes) { _ = InstallPawnIoAsync(); return; }
+        Config.PawnIoDeclined = true;
+        try { Config.Save(_configPath); } catch (Exception) { }
+    }
+
+    /// <summary>Installs PawnIO, then restarts so the sensors are read through it. Null on success, else the problem.</summary>
+    public async Task<string?> InstallPawnIoAsync()
+    {
+        var error = await Windows.PawnIoSetup.InstallAsync(Http);
+        if (error is not null) { Notify(error); return error; }
+        if (Install.Restart()) { Quit(); return null; }
+        Notify("PawnIO is installed. Quit Desk Buddy and open it again to show CPU temperature and fan speeds.");
+        return null;
+    }
 
     void OpenSettings()
     {
